@@ -19,6 +19,7 @@
 # then interface.env of this tree. dspcon and qosmocon read the same.
 # In the background; logs and pids in INTERFACE_RUN (default /tmp/interface): pont.log, air.log,
 # radio.log. The radio: rtl_tcp 127.0.0.1:1234 (RADIO_PORT; RADIO=0 without).
+# The voice (voix.log): the PCM of the DSP ROM vocoder to the sound of the host (VOIX=0 without).
 # Installed as /usr/local/bin/interface (make install) or /usr/bin/interface (package).
 set -uo pipefail
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
@@ -68,7 +69,7 @@ RUN="${INTERFACE_RUN:-/tmp/interface}"
 NORF="$TREE/pont/norf.py"
 pid_de()  { local p; p="$(cat "$RUN/$1.pid" 2>/dev/null)"; case "$p" in ''|0|*[!0-9]*) return 1 ;; esac
             kill -0 "$p" 2>/dev/null && echo "$p"; }
-arreter() { local n p; for n in radio pont air; do
+arreter() { local n p; for n in voix radio pont air; do
                 p="$(pid_de "$n")" || { rm -f "$RUN/$n.pid"; continue; }
                 kill "$p" 2>/dev/null
                 for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
@@ -78,7 +79,31 @@ etat()    { local n p r=1; for n in pont air; do
                 if p="$(pid_de "$n")"; then echo "interface : $n en marche (pid $p, $RUN/$n.log)"; r=0; fi
             done
             if p="$(pid_de radio)"; then echo "interface : radio en marche (pid $p, rtl_tcp 127.0.0.1:${RADIO_PORT:-1234}, $RUN/radio.log)"; fi
+            if p="$(pid_de voix)"; then echo "interface : voix en marche (pid $p, port voix du DSP <-> son de l'hôte, $RUN/voix.log)"; fi
             [ "$r" = 0 ] || echo "interface : arrêtée"; return $r; }
+# the voice: the DSP ROM vocodes (CALYPSO_VSP=1) and leaves PCM in /dev/shm/calypso_pcm_ul and _dl;
+# pont/vsp_audio.py carries it to the sound of the host (as c54x_exe/run.sh, step 5b). Without it a
+# call is established but silent. VOIX=0: none. VSP_SINK / VSP_SOURCE: the devices (default: gsm_audio
+# and gsm_mic.monitor when the bench's devices exist, else the default output and microphone).
+lancer_voix() { local s u puits
+            [ "${CALYPSO_VSP:-0}" = 1 ] && [ "${VOIX:-1}" != 0 ] || return 0
+            command -v pacat >/dev/null 2>&1 && command -v parec >/dev/null 2>&1 && command -v pactl >/dev/null 2>&1 || {
+                echo "interface : pas de voix : pacat/parec absents (apt install pulseaudio-utils) - les appels s'établissent sans son" >&2; return 0; }
+            # under sudo there is no sound server of root: the one of the desktop session is taken
+            if [ -z "${PULSE_SERVER:-}" ] && ! pactl info >/dev/null 2>&1; then
+                u="$(id -u "${SUDO_USER:-}" 2>/dev/null)"
+                for s in ${u:+/run/user/$u/pulse/native} /run/user/*/pulse/native; do
+                    [ -S "$s" ] && PULSE_SERVER="unix:$s" pactl info >/dev/null 2>&1 && { export PULSE_SERVER="unix:$s"; break; }
+                done
+            fi
+            pactl info >/dev/null 2>&1 || { echo "interface : pas de voix : aucun serveur de son joignable (PulseAudio/PipeWire ; PULSE_SERVER=...)" >&2; return 0; }
+            puits="$(pactl list short sinks 2>/dev/null | cut -f2)"
+            if ! grep -qx gsm_audio <<<"$puits"; then   # a plain host: the default output and microphone
+                export VSP_SINK="${VSP_SINK:-@DEFAULT_SINK@}" VSP_SOURCE="${VSP_SOURCE:-@DEFAULT_SOURCE@}" VSP_MICRO_REEL="${VSP_MICRO_REEL:-0}"
+            fi
+            ( export PYTHONUNBUFFERED=1; exec setsid "$NORF" vsp ) >"$RUN/voix.log" 2>&1 </dev/null &
+            echo $! > "$RUN/voix.pid"
+            echo "interface : voix pid $(cat "$RUN/voix.pid"), port voix du DSP <-> ${VSP_SINK:-gsm_audio} / ${VSP_SOURCE:-gsm_mic.monitor}, journal $RUN/voix.log"; }
 # does the running bridge have the values of now? (a bridge kept from before a change failed calls)
 a_jour()  { local pid="$1" k v
             [ -r "/proc/$pid/environ" ] || return 1
@@ -112,10 +137,11 @@ lancer()  { local quoi="$1" n p annonce py; shift; [ "${1:-}" = -- ] && shift
                 ( export PYTHONUNBUFFERED=1; exec setsid "$py" "$TREE/pont/radio.py" --graine "${PONT_GRAINE_PORT:-6791}" --port "${RADIO_PORT:-1234}" ) >"$RUN/radio.log" 2>&1 </dev/null &
                 echo $! > "$RUN/radio.pid"
                 echo "interface : radio pid $(cat "$RUN/radio.pid"), rtl_tcp 127.0.0.1:${RADIO_PORT:-1234}, journal $RUN/radio.log (grgsm capture|decode|livemon)"
-            fi; }
+            fi
+            [ "$quoi" = pont ] && lancer_voix; }
 
 case "${1:-}" in
-    -h|--help) sed -n '2,22p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,23p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
     env)    effectif | while IFS=$'\t' read -r k v _; do printf 'export %s=%q\n' "$k" "$v"; done ;;
     get)    [ -n "${2:-}" ] || { echo "interface get KEY" >&2; exit 2; }
             effectif | awk -F'\t' -v k="$2" '$1==k {print $2; f=1} END {exit !f}' ;;
