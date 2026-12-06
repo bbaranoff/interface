@@ -13,6 +13,14 @@
 #   interface unset KEY           removes it from /etc/default/osmo-interface (back to the default)
 #   interface run CMD [ARGS...]   runs CMD with the interface in its environment
 #   interface files               the files read, in order
+#   interface instance N [dspcon|qosmocon|mobile|CMD] [ARGS...]
+#                                 ONE MORE PHONE, plugged HOT on the running interface (N = 2..6):
+#                                   sudo interface instance 2 dspcon
+#                                   sudo interface instance 2 qosmocon
+#                                   sudo interface instance 2 mobile
+#                                 its own /dev/shm (the host's /dev/shm/calypsoN), DSP socket, BSP
+#                                 port, L1CTL socket, mobile config (VTY 4247 + 100*(N-1), IMSI + N-1).
+#                                 Alone: the state of instance N. Any other CMD runs in its /dev/shm.
 #
 # The bench, command by command:  interface  osmocom  dspcon  qosmocon  mobile  [grgsm] [pbx] [configs]
 # Values, the first one wins: the environment, /etc/default/osmo-interface (OSMO_INTERFACE),
@@ -140,8 +148,67 @@ lancer()  { local quoi="$1" n p annonce py; shift; [ "${1:-}" = -- ] && shift
             fi
             [ "$quoi" = pont ] && lancer_voix; }
 
+# ---- one more phone (instance N), hot: the air multiplexer of the bridge (pont/air.py --graine)
+# already serves the instances of PONT_INSTANCES (2..6): downlink to udp BSP of N, uplink read from
+# the ring /dev/shm/calypsoN/calypso_tx_rom, opened when it appears. c54x_exe and QEMU write fixed
+# /dev/shm/calypso_* paths: instance N runs in a private mount namespace where /dev/shm IS the
+# host's /dev/shm/calypsoN (the way of c54x_exe/run.sh INSTANCE=N; the host's stays readable at
+# /run/calypso-shm-hote).
+instance() {
+    local n="${1:-}"; shift || true
+    case "$n" in [2-9]|1[0-6]) ;; *) echo "interface instance N [dspcon|qosmocon|mobile|CMD] [ARGS...]   (N = 2..16 ; le téléphone du banc est l'instance 1)" >&2; exit 2 ;; esac
+    local shm="/dev/shm/calypso$n" dsp="/tmp/calypso_dsp$n.sock" l2="/tmp/osmocom_l2_$n" hote=/run/calypso-shm-hote
+    local bsp=$((6702 + 10 * (n - 1) + (n >= 3 ? 30 : 0))) vty=$((4247 + 100 * (n - 1)))
+    local ecoute; ecoute() { ss -lxH 2>/dev/null | grep -qw -- "$1"; }
+    if [ $# -eq 0 ]; then
+        role "interface : instance $n (BSP udp $bsp, /dev/shm = $shm)"
+        ecoute "$dsp" && echo "  dspcon   en marche ($dsp)" || echo "  dspcon   arrêté      : sudo interface instance $n dspcon"
+        ecoute "$l2"  && echo "  qosmocon en marche ($l2)"  || echo "  qosmocon arrêté      : sudo interface instance $n qosmocon"
+        if (exec 3<>"/dev/tcp/127.0.0.1/$vty") 2>/dev/null; then echo "  mobile   en marche (telnet 127.0.0.1 $vty)"
+        else echo "  mobile   arrêté      : sudo interface instance $n mobile"; fi
+        grep -q "anneau $n ouvert" "$RUN/pont.log" 2>/dev/null && echo "  air      l'instance $n émet (anneau ouvert, $RUN/pont.log)" \
+            || echo "  air      rien reçu de l'instance $n (elle émet à son premier RACH)"
+        return 0
+    fi
+    local cmd="$1"; shift
+    if [ "$cmd" = mobile ]; then      # no /dev/shm: only its own config, derived from the bench's
+        local src="${MOBILE_CFG:-$HOME/.osmocom/bb/mobile.cfg}" dst="$RUN/mobile_instance$n.cfg"
+        [ $# -gt 0 ] && exec mobile "$@"
+        [ -r "$src" ] || { echo "interface : $src illisible (sudo install_configs mobile, ou MOBILE_CFG=...)" >&2; exit 1; }
+        mkdir -p "$RUN"
+        awk -v n="$n" -v vty="$vty" -v l2="$l2" '
+            $1 == "bind" && $2 == "127.0.0.1" && $3 ~ /^[0-9]+$/ && !v { sub(/[0-9]+$/, vty); v = 1 }
+            $1 == "layer2-socket" { sub(/[^ ]+$/, l2) }
+            $1 == "sap-socket"    { sub(/[^ ]+$/, "/tmp/osmocom_sap_" n) }
+            $1 == "imsi" && $2 ~ /^[0-9]+$/ { i = sprintf("%015d", $2 + n - 1); sub(/[0-9]+$/, i) }
+            { print }' "$src" > "$dst" || exit 1
+        role "interface : instance $n : mobile -c $dst (telnet 127.0.0.1 $vty, IMSI $(awk '$1 == "imsi" {print $2; exit}' "$dst"))"
+        if ! ecoute "$l2"; then
+            echo "interface : attente de qosmocon ($l2) : sudo interface instance $n qosmocon" >&2
+            until ecoute "$l2"; do sleep 0.5; done
+        fi
+        sleep 2                        # the firmware must be up: a mobile that calls too early waits forever
+        exec mobile -c "$dst"
+    fi
+    [ "$(id -u)" = 0 ] || { echo "interface : instance $n : root requis (espace de montage privé) : sudo interface instance $n $cmd" >&2; exit 1; }
+    command -v unshare >/dev/null 2>&1 || { echo "interface : unshare introuvable (util-linux)" >&2; exit 1; }
+    pgrep -f "pont/air.py --graine" >/dev/null 2>&1 || role "interface : ATTENTION : pas de multiplexeur d'air (pont/air.py --graine) : lancez d'abord  sudo interface"
+    mkdir -p "$shm" "$hote" && chmod 1777 "$shm"
+    export CALYPSO_BSP_PORT="$bsp" CALYPSO_DSP_EXTERN="$dsp" CALYPSO_KEYS_SOCK="/tmp/calypso_keys$n.sock"
+    local -a a=("$cmd" "$@")
+    case "$cmd" in
+        dspcon)   ecoute "$dsp" && { echo "interface : instance $n : dspcon tourne déjà ($dsp)" >&2; exit 1; }
+                  rm -f "$dsp"; a=(dspcon -s "$dsp" "$@") ;;
+        qosmocon) ecoute "$l2" && { echo "interface : instance $n : qosmocon tourne déjà ($l2)" >&2; exit 1; }
+                  rm -f "$l2"; a=(qosmocon -s "$l2" -N 0 -D "$dsp" "$@")
+                  [ $# -eq 0 ] && a+=(-m romload -i 100 "${QOSMOCON_FIRMWARE:-${GSM_ROOT:-/opt/GSM}/firmware/board/compal_e88/layer1.highram.bin}") ;;
+    esac
+    role "interface : instance $n : ${a[*]}"
+    exec unshare -m --propagation private bash -c 'mount --bind /dev/shm "$1" && mount --bind "$0" /dev/shm && shift && exec "$@"' "$shm" "$hote" "${a[@]}"
+}
+
 case "${1:-}" in
-    -h|--help) sed -n '2,23p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,31p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
     env)    effectif | while IFS=$'\t' read -r k v _; do printf 'export %s=%q\n' "$k" "$v"; done ;;
     get)    [ -n "${2:-}" ] || { echo "interface get KEY" >&2; exit 2; }
             effectif | awk -F'\t' -v k="$2" '$1==k {print $2; f=1} END {exit !f}' ;;
@@ -152,6 +219,7 @@ case "${1:-}" in
     run)    shift; [ $# -ge 1 ] || { echo "interface run CMD [ARGS...]" >&2; exit 2; }
             eval "$(effectif | while IFS=$'\t' read -r k v _; do printf 'export %s=%q\n' "$k" "$v"; done)"
             exec "$@" ;;
+    instance) shift; instance "$@" ;;
     files)  printf '%s\n' "$LOCAL" "$DEFAULTS" ;;
     show)   role "interface : les valeurs en vigueur (pont, dspcon, qosmocon)"
             effectif | awk -F'\t' '{printf "  %-26s %-8s %s\n", $1, $2, $3}' ;;
