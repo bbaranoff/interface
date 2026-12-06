@@ -54,7 +54,27 @@ _ONEBIT = bytes([0] + [1] * 255)
 
 ubit = ctypes.c_int8
 sbit = ctypes.c_int8
-_cod = ctypes.CDLL("libosmocoding.so", use_errno=True)
+def _lib(nom):
+    """Charge libNOM sans le lien de developpement libNOM.so (paquet -dev) :
+    essaie le nom nu, puis le soname versionne le plus recent installe."""
+    import ctypes.util, glob
+    try:
+        return ctypes.CDLL("lib%s.so" % nom, use_errno=True)
+    except OSError:
+        pass
+    vus = [ctypes.util.find_library(nom)] + sorted(
+        glob.glob("/usr/lib/*/lib%s.so.*" % nom) + glob.glob("/usr/lib/lib%s.so.*" % nom)
+        + glob.glob("/usr/local/lib/lib%s.so.*" % nom), reverse=True)
+    for v in vus:
+        if v:
+            try:
+                return ctypes.CDLL(v, use_errno=True)
+            except OSError:
+                pass
+    raise OSError("lib%s introuvable : installez libosmocore (libosmocoding0, libosmogsm20)" % nom)
+
+
+_cod = _lib("osmocoding")
 _cod.gsm0503_xcch_encode.argtypes = [ctypes.POINTER(ubit), ctypes.POINTER(ctypes.c_uint8)]
 _cod.gsm0503_xcch_decode.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(sbit),
                                      ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
@@ -68,7 +88,7 @@ _cod.gsm0503_tch_fr_decode.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.PO
 _cod.gsm0503_tch_hr_encode.argtypes = [ctypes.POINTER(ubit), ctypes.POINTER(ctypes.c_uint8), ctypes.c_int]
 _cod.gsm0503_tch_hr_decode2.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(sbit), ctypes.c_int,
                                         ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
-_gsm = ctypes.CDLL("libosmogsm.so", use_errno=True)
+_gsm = _lib("osmogsm")
 _gsm.osmo_a5.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint32,
                          ctypes.POINTER(ubit), ctypes.POINTER(ubit)]
 
