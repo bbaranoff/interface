@@ -59,3 +59,18 @@ Restart `dspcon` and `qosmocon` after a change: each reads the interface at star
 
 Expected at `/opt/GSM/interface` (`GSM_ROOT`); dspcon and qosmocon read
 `$GSM_ROOT/interface/interface.env` directly (`OSMO_INTERFACE_DEFAULTS` to point elsewhere).
+
+## Several phones: `interface instance N`
+
+The bridge serves the bench phone (instance 1); its air multiplexer (`pont/air.py --graine`)
+serves the others (2..6, `PONT_INSTANCES`), **hot**: start or stop them while the bench runs.
+
+    sudo interface instance 2 dspcon
+    sudo interface instance 2 qosmocon
+    sudo interface instance 2 mobile      # telnet 127.0.0.1 4347, IMSI of mobile.cfg + 1
+    interface instance 2                  # its state
+
+Each instance has its own `/dev/shm` (the host's `/dev/shm/calypsoN`, private mount namespace),
+DSP socket (`/tmp/calypso_dspN.sock`), BSP port, L1CTL socket (`/tmp/osmocom_l2_N`) and mobile
+config (`/tmp/interface/mobile_instanceN.cfg`). `/tmp/osmocom_l2_1` is NOT a second phone: it is
+the second L1CTL socket of the bench phone (`qosmocon -N`).

@@ -166,8 +166,8 @@ instance() {
         ecoute "$l2"  && echo "  qosmocon en marche ($l2)"  || echo "  qosmocon arrêté      : sudo interface instance $n qosmocon"
         if (exec 3<>"/dev/tcp/127.0.0.1/$vty") 2>/dev/null; then echo "  mobile   en marche (telnet 127.0.0.1 $vty)"
         else echo "  mobile   arrêté      : sudo interface instance $n mobile"; fi
-        grep -q "anneau $n ouvert" "$RUN/pont.log" 2>/dev/null && echo "  air      l'instance $n émet (anneau ouvert, $RUN/pont.log)" \
-            || echo "  air      rien reçu de l'instance $n (elle émet à son premier RACH)"
+        local air; air="$(grep 'air : pont' "$RUN/pont.log" 2>/dev/null | tail -1 | grep -o "[| ]$n: [^|]*" | cut -c2-)"
+        [ -n "$air" ] && echo "  air      instance $air" || echo "  air      rien reçu de l'instance $n (elle émet à son premier RACH ; $RUN/pont.log)"
         return 0
     fi
     local cmd="$1"; shift
