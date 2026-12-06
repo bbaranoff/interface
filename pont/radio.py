@@ -254,7 +254,11 @@ class Radio:
         if fn is None:
             return
         cible = (fn - RETARD) % HYPERFRAME
-        if self.sortie is None or (cible - self.sortie) % HYPERFRAME > 2000:
+        # far from the target in either direction: start again there. NOT when the output is just
+        # ahead of it (frame `cible` already given, the usual state between two frames): resetting
+        # there gave every frame twice, the second time empty - an air at half speed, on which
+        # gr-gsm decoded nothing.
+        if self.sortie is None or 2000 < (cible - self.sortie) % HYPERFRAME < HYPERFRAME - 2000:
             self.sortie = cible
         self.clients = [c for c in self.clients if c.vivant]
         while (cible - self.sortie) % HYPERFRAME < HYPERFRAME // 2 and self.sortie != (cible + 1) % HYPERFRAME:
