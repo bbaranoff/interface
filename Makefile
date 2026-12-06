@@ -6,6 +6,8 @@ BINDIR ?= /usr/local/bin
 install:
 	install -d $(BINDIR)
 	ln -sfn $(CURDIR)/interface $(BINDIR)/interface
+	ln -sfn $(CURDIR)/grgsm $(BINDIR)/grgsm
+	ln -sfn $(CURDIR)/pont/norf.py $(BINDIR)/norf
 	@echo "interface -> $(BINDIR)/interface"
 
 uninstall:

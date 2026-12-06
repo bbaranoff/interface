@@ -1,1 +1,3 @@
 opt/GSM/interface/interface usr/bin/interface
+opt/GSM/interface/grgsm usr/bin/grgsm
+opt/GSM/interface/pont/norf.py usr/bin/norf

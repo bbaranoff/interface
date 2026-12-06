@@ -1,0 +1,68 @@
+#!/bin/bash
+# grgsm - gr-gsm on the air of the bench, as on real air (2026-12-06).
+# The radio of the interface serves the air as I/Q (rtl_tcp); this command runs the gr-gsm
+# tools on it with the device and the frequency of the cell already given.
+#
+#   grgsm                          the radio, the cell, the tools found
+#   grgsm capture [-T s] FILE      grgsm_capture: I/Q of the downlink into FILE (default 10 s)
+#   grgsm decode FILE [options]    grgsm_decode of a capture (default -m BCCH -t 0 -v)
+#   grgsm livemon [options]        grgsm_livemon_headless (or grgsm_livemon), GSMTAP on udp 4729
+#   grgsm scanner [options]        grgsm_scanner
+#   grgsm uplink ...               after the word: the same tools on the uplink carrier
+#
+# Any option of the tool may follow; -s (sample rate, default 1000000), -f, -a override ours.
+# Needs: interface started (the radio), gr-gsm and gr-osmosdr. The Python environment
+# (/opt/GSM/env, or GRGSM_ENV) is activated when the tools are not in the PATH.
+set -uo pipefail
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+role() { if [ -t 2 ]; then printf '\033[1;33m%s\033[0m\n' "$*" >&2; else printf '%s\n' "$*" >&2; fi; }
+RUN="${INTERFACE_RUN:-/tmp/interface}"
+PORT="${RADIO_PORT:-1234}"
+RATE="${GRGSM_RATE:-1000000}"
+if ! command -v grgsm_capture >/dev/null 2>&1; then
+    for e in "${GRGSM_ENV:-}" /opt/GSM/env "$HOME/.env"; do
+        [ -n "$e" ] && [ -x "$e/bin/grgsm_capture" ] && { . "$e/bin/activate"; break; }
+    done
+fi
+cellule() {   # "ARFCN DL_MHz UL_MHz" of the cell the radio announced
+    sed -n 's/.*cellule ARFCN \([0-9]*\) .*descendant \([0-9.]*\) MHz, montant \([0-9.]*\) MHz.*/\1 \2 \3/p' "$RUN/radio.log" 2>/dev/null | tail -1
+}
+radio_ok() { local p; p="$(cat "$RUN/radio.pid" 2>/dev/null)"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
+besoin() {
+    radio_ok || { echo "grgsm : la radio de l'interface ne tourne pas : lancez « interface »" >&2; exit 1; }
+    read -r ARFCN DL UL <<<"$(cellule)"
+    [ -n "${ARFCN:-}" ] || { echo "grgsm : la radio n'a pas encore vu la cellule (osmocom lancé ? voir $RUN/radio.log)" >&2; exit 1; }
+    command -v "$1" >/dev/null 2>&1 || { echo "grgsm : $1 introuvable (paquet gr-gsm, ou GRGSM_ENV=<venv>)" >&2; exit 1; }
+}
+a() { local o; for o in "${@:2}"; do [ "$o" = "$1" ] && return 0; done; return 1; }   # option given?
+sens=dl
+[ "${1:-}" = uplink ] && { sens=ul; shift; }
+cmd="${1:-}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+    -h|--help) sed -n '2,16p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+    '') role "grgsm : gr-gsm sur l'air du banc (la radio de l'interface, rtl_tcp 127.0.0.1:$PORT)"
+        if radio_ok; then read -r ARFCN DL UL <<<"$(cellule)"
+            echo "  radio    en marche${ARFCN:+, cellule ARFCN $ARFCN : descendant $DL MHz, montant $UL MHz}"
+        else echo "  radio    arrêtée (interface)"; fi
+        for t in grgsm_capture grgsm_decode grgsm_livemon_headless grgsm_livemon grgsm_scanner; do
+            printf '  %-24s %s\n' "$t" "$(command -v $t || echo absent)"; done
+        echo "  ex. : grgsm capture -T 5 air.cfile && grgsm decode air.cfile" ;;
+    capture) besoin grgsm_capture
+        f="$DL"; [ "$sens" = ul ] && f="$UL"
+        o=(--args="rtl_tcp=127.0.0.1:$PORT"); a -s "$@" || o+=(-s "$RATE"); a -f "$@" || a -a "$@" || o+=(-f "${f}M"); a -T "$@" || o+=(-T 10)
+        exec grgsm_capture "${o[@]}" "$@" ;;
+    decode) besoin grgsm_decode
+        [ -n "${1:-}" ] && [ -r "$1" ] || { echo "grgsm decode FILE [options]" >&2; exit 2; }
+        fich="$1"; shift
+        o=(-c "$fich"); a -s "$@" || o+=(-s "$RATE"); a -f "$@" || a -a "$@" || o+=(-a "$ARFCN"); a -m "$@" || o+=(-m BCCH); a -t "$@" || o+=(-t 0)
+        [ $# -eq 0 ] && o+=(-v)
+        exec grgsm_decode "${o[@]}" "$@" ;;
+    livemon) t=grgsm_livemon_headless; command -v $t >/dev/null 2>&1 || t=grgsm_livemon; besoin $t
+        f="$DL"; [ "$sens" = ul ] && f="$UL"
+        o=(--args="rtl_tcp=127.0.0.1:$PORT"); a -s "$@" || o+=(-s "$RATE"); a -f "$@" || o+=(-f "${f}M")
+        exec $t "${o[@]}" "$@" ;;
+    scanner) besoin grgsm_scanner
+        o=(--args="rtl_tcp=127.0.0.1:$PORT"); a -s "$@" || o+=(-s "$RATE")
+        exec grgsm_scanner "${o[@]}" "$@" ;;
+    *) echo "grgsm : « $cmd » inconnu (capture, decode, livemon, scanner ; --help)" >&2; exit 2 ;;
+esac

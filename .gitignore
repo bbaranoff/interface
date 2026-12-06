@@ -5,3 +5,5 @@ debian/*.substvars
 debian/*.debhelper.log
 debian/debhelper-build-stamp
 debian/osmo-banc-interface/
+__pycache__/
+dist/
