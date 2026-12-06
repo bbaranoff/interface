@@ -7,6 +7,7 @@ install:
 	install -d $(BINDIR)
 	ln -sfn $(CURDIR)/interface $(BINDIR)/interface
 	ln -sfn $(CURDIR)/grgsm $(BINDIR)/grgsm
+	ln -sfn $(CURDIR)/no_rf $(BINDIR)/no_rf
 	ln -sfn $(CURDIR)/pont/norf.py $(BINDIR)/norf
 	@echo "interface -> $(BINDIR)/interface"
 

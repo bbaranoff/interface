@@ -10,8 +10,6 @@ Rules-Requires-Root: no
 Package: osmo-banc-interface
 Architecture: all
 Depends: ${misc:Depends}, bash, python3, python3-numpy
-Replaces: osmo-banc-no-rf
-Conflicts: osmo-banc-no-rf
 Suggests: gr-gsm, gr-osmosdr
 Description: The air of the GSM bench: bridge between the Osmocom network and the emulated phone
  The interface command starts the bridge between osmo-bts-trx and the emulated Calypso
@@ -19,4 +17,4 @@ Description: The air of the GSM bench: bridge between the Osmocom network and th
  subscribers x timeslots) and its radio: the same air as I/Q over rtl_tcp, for
  gr-gsm tools (the grgsm command: capture, decode, livemon as on real air).
  It also holds the settings shared with dspcon and qosmocon (interface.env,
- /etc/default/osmo-interface). Replaces the former no_rf package.
+ /etc/default/osmo-interface). The no_rf command is kept: it calls interface.

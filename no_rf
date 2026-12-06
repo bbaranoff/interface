@@ -1,0 +1,11 @@
+#!/bin/bash
+# no_rf - the bench without RF: the same thing as interface, under its former name.
+#   no_rf [pont]            interface            no_rf air        interface air
+#   no_rf --stop            interface stop       no_rf --status   interface status
+I="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/interface"
+case "${1:-}" in
+    -h|--help) sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --stop) exec "$I" stop ;; --status) exec "$I" status ;;
+    air) shift; exec "$I" air "$@" ;; pont) shift ;;
+esac
+exec "$I" "$@"

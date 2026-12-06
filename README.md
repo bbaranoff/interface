@@ -20,6 +20,7 @@ command by command:
     interface                   # starts the bridge and the radio (restarts them if a value changed)
     interface air               # the air between several Calypsos, instead of the bridge
     interface stop | status | restart
+    no_rf                       # the former name: calls interface (no_rf air, --stop, --status)
     interface show              # the effective values and where each comes from
     interface set KEY VALUE     # your value, in /etc/default/osmo-interface (root)
     interface unset KEY         # back to the default
