@@ -9,8 +9,8 @@ Rules-Requires-Root: no
 
 Package: osmo-banc-interface
 Architecture: all
-Depends: ${misc:Depends}, bash, python3, python3-numpy, libgsm1,
- libosmocoding0 | osmo-bts-trx, libosmogsm20 | osmo-bts-trx
+Depends: ${misc:Depends}, bash, python3, python3-numpy, libgsm1
+Recommends: osmo-bts-trx
 Suggests: gr-gsm, gr-osmosdr
 Description: The air of the GSM bench: bridge between the Osmocom network and the emulated phone
  The interface command starts the bridge between osmo-bts-trx and the emulated Calypso
