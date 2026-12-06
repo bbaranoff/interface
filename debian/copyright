@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: interface
+Source: https://github.com/bbaranoff/interface
+
+Files: *
+Copyright: 2026 bbaranoff
+License: GPL-3+
+ Taken out of osmo-operator (GNU GPL version 3 or later). On Debian systems the
+ full text is in /usr/share/common-licenses/GPL-3.

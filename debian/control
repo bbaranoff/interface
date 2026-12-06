@@ -1,0 +1,16 @@
+Source: osmo-banc-interface
+Section: net
+Priority: optional
+Maintainer: bbaranoff <bastienbaranoff@hotmail.fr>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/bbaranoff/interface
+Rules-Requires-Root: no
+
+Package: osmo-banc-interface
+Architecture: all
+Depends: ${misc:Depends}, bash
+Description: Interface between the Osmocom network and the emulated phone of the GSM bench
+ The settings shared by the bridge (no_rf), the DSP (dspcon, c54x_exe) and the ARM
+ (qosmocon, QEMU): interface.env (the defaults) and the interface command
+ (effective values, set/unset in /etc/default/osmo-interface, env, run).

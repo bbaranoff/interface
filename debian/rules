@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+# osmo-banc-interface: the interface tree as is, into /opt/GSM/interface (the path the whole bench uses),
+# commands linked by debian/links. Nothing to build.
+REPO := interface
+DEST := debian/osmo-banc-interface/opt/GSM/$(REPO)
+
+%:
+	dh $@
+
+override_dh_auto_clean override_dh_auto_build override_dh_auto_test:
+	@:
+
+override_dh_auto_install:
+	install -d $(DEST)
+	tar --exclude=./debian --exclude=./dist --exclude=./.git --exclude=./.github --exclude=./.gitignore -cf - . | tar -C $(DEST) -xf -
