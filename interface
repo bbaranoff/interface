@@ -14,7 +14,7 @@
 #   interface run CMD [ARGS...]   runs CMD with the interface in its environment
 #   interface files               the files read, in order
 #
-# The bench, command by command:  osmocom  interface  dspcon  qosmocon  mobile  [grgsm] [pbx] [configs]
+# The bench, command by command:  interface  osmocom  dspcon  qosmocon  mobile  [grgsm] [pbx] [configs]
 # Values, the first one wins: the environment, /etc/default/osmo-interface (OSMO_INTERFACE),
 # then interface.env of this tree. dspcon and qosmocon read the same.
 # In the background; logs and pids in INTERFACE_RUN (default /tmp/interface): pont.log, air.log,

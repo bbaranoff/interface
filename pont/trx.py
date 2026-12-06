@@ -255,6 +255,11 @@ class Trx:
             parts = req.split()
             cmd = parts[1] if len(parts) > 1 else ""
             args = (" " + " ".join(parts[2:])) if len(parts) > 2 else ""
+            # NOMTXPOWER carries no argument and expects the nominal power back ("RSP NOMTXPOWER 0 <dBm>",
+            # as osmo-trx and fake_trx answer): without it osmo-bts-trx logs "Failed to parse NOMTXPOWER
+            # response", shuts down (TRX-CTRL-MSG: CRITICAL) and no cell is ever on the air.
+            if cmd == "NOMTXPOWER" and not args:
+                args = " %d" % int(os.environ.get("PONT_NOMTXPOWER", "50"))
             self.sk_ctrl.sendto(("RSP %s 0%s" % (cmd, args)).encode() + b"\0", addr)
             if self.bts_clck is None:
                 self.bts_clck = (addr[0], self.cfg.trx_base + 100)

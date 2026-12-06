@@ -3,7 +3,7 @@
 The air of the bench, between the Osmocom network and the emulated phone. The bench is typed
 command by command:
 
-    osmocom   interface   dspcon   qosmocon   mobile   [grgsm] [pbx] [configs]
+    interface   osmocom   dspcon   qosmocon   mobile   [grgsm] [pbx] [configs]
 
 `interface` starts three things (the former `no_rf` repository is here, in `pont/`):
 
