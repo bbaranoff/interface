@@ -74,6 +74,11 @@ ecrire() {   # KEY [VALUE]: VALUE empty = remove
 
 # ── the bridge, the air, the radio (was the no_rf command until 2026-12-06) ──────────────
 RUN="${INTERFACE_RUN:-/tmp/interface}"
+# [2026-12-07] PERF MODE by default: the bridge, the air and the voice are started through
+# « banc-rt lancer » (osmo-banc-perf): SCHED_RR from their first frame, settings in
+# /etc/default/osmo-banc-perf (BANC_RT=0: none). In lockstep against the BTS a chain left at nice 0
+# misses frames under load and the speech crackles. dspcon and qosmocon do the same by themselves.
+PERF=(); command -v banc-rt >/dev/null 2>&1 && PERF=(banc-rt lancer)
 NORF="$TREE/pont/norf.py"
 pid_de()  { local p; p="$(cat "$RUN/$1.pid" 2>/dev/null)"; case "$p" in ''|0|*[!0-9]*) return 1 ;; esac
             kill -0 "$p" 2>/dev/null && echo "$p"; }
@@ -109,7 +114,7 @@ lancer_voix() { local s u puits
             if ! grep -qx gsm_audio <<<"$puits"; then   # a plain host: the default output and microphone
                 export VSP_SINK="${VSP_SINK:-@DEFAULT_SINK@}" VSP_SOURCE="${VSP_SOURCE:-@DEFAULT_SOURCE@}" VSP_MICRO_REEL="${VSP_MICRO_REEL:-0}"
             fi
-            ( export PYTHONUNBUFFERED=1; exec setsid "$NORF" vsp ) >"$RUN/voix.log" 2>&1 </dev/null &
+            ( export PYTHONUNBUFFERED=1; exec setsid ${PERF[@]+"${PERF[@]}"} "$NORF" vsp ) >"$RUN/voix.log" 2>&1 </dev/null &
             echo $! > "$RUN/voix.pid"
             echo "interface : voix pid $(cat "$RUN/voix.pid"), port voix du DSP <-> ${VSP_SINK:-gsm_audio} / ${VSP_SOURCE:-gsm_mic.monitor}, journal $RUN/voix.log"; }
 # does the running bridge have the values of now? (a bridge kept from before a change failed calls)
@@ -130,7 +135,7 @@ lancer()  { local quoi="$1" n p annonce py; shift; [ "${1:-}" = -- ] && shift
             eval "$(effectif | while IFS=$'\t' read -r k v _; do printf 'export %s=%q\n' "$k" "$v"; done)"
             mkdir -p "$RUN"
             if [ "$quoi" = pont ]; then annonce="pont TRX : ports"; export UL_RAW="${UL_RAW:-1}"; else annonce="air :"; fi
-            ( export PYTHONUNBUFFERED=1; exec setsid "$NORF" "$quoi" "$@" ) >"$RUN/$quoi.log" 2>&1 </dev/null &
+            ( export PYTHONUNBUFFERED=1; exec setsid ${PERF[@]+"${PERF[@]}"} "$NORF" "$quoi" "$@" ) >"$RUN/$quoi.log" 2>&1 </dev/null &
             echo $! > "$RUN/$quoi.pid"
             for _ in $(seq 100); do
                 grep -aq "$annonce" "$RUN/$quoi.log" 2>/dev/null && break
@@ -139,7 +144,7 @@ lancer()  { local quoi="$1" n p annonce py; shift; [ "${1:-}" = -- ] && shift
             done
             p="$(pid_de "$quoi")" || { echo "interface : $quoi est mort au démarrage :" >&2; tail -15 "$RUN/$quoi.log" >&2; exit 1; }
             grep -aq "$annonce" "$RUN/$quoi.log" || echo "interface : $quoi ne s'est pas encore annoncé (voir $RUN/$quoi.log)" >&2
-            echo "interface : $quoi pid $p, journal $RUN/$quoi.log"
+            echo "interface : $quoi pid $p, journal $RUN/$quoi.log, mode perf : ${PERF[*]:+oui (banc-rt)}${PERF[*]:-non (osmo-banc-perf absent)}"
             if [ "$quoi" = pont ] && [ "${RADIO:-1}" != 0 ]; then
                 py="$(readlink "/proc/$p/exe" 2>/dev/null)"; [ -x "$py" ] || py=python3
                 ( export PYTHONUNBUFFERED=1; exec setsid "$py" "$TREE/pont/radio.py" --graine "${PONT_GRAINE_PORT:-6791}" --port "${RADIO_PORT:-1234}" ) >"$RUN/radio.log" 2>&1 </dev/null &

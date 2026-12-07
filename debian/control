@@ -9,7 +9,8 @@ Rules-Requires-Root: no
 
 Package: osmo-banc-interface
 Architecture: all
-Depends: ${misc:Depends}, bash, python3, python3-numpy, libgsm1, libosmocoding0, libosmogsm20, osmo-banc-repo
+Depends: ${misc:Depends}, bash, python3, python3-numpy, libgsm1, libosmocoding0, libosmogsm20, osmo-banc-repo,
+ osmo-banc-perf
 Recommends: osmo-bts-trx, pulseaudio-utils
 Suggests: gr-gsm, gr-osmosdr
 Description: The air of the GSM bench: bridge between the Osmocom network and the emulated phone
@@ -19,3 +20,4 @@ Description: The air of the GSM bench: bridge between the Osmocom network and th
  gr-gsm tools (the grgsm command: capture, decode, livemon as on real air).
  It also holds the settings shared with dspcon and qosmocon (interface.env,
  /etc/default/osmo-interface). The no_rf command is kept: it calls interface.
+ The bridge, the air and the voice start in perf mode (SCHED_RR, osmo-banc-perf).
