@@ -71,7 +71,7 @@ def _lib(nom):
                 return ctypes.CDLL(v, use_errno=True)
             except OSError:
                 pass
-    raise OSError("lib%s introuvable : installez libosmocore (libosmocoding0, libosmogsm20)" % nom)
+    raise OSError("lib%s introuvable : installez libosmocore (libosmocoding0, libosmogsm20 ; sur noble sans le dépôt Osmocom : libosmocoding0t64, libosmogsm18t64)" % nom)
 
 
 _cod = _lib("osmocoding")
