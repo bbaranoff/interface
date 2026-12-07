@@ -9,7 +9,7 @@ Rules-Requires-Root: no
 
 Package: osmo-banc-interface
 Architecture: all
-Depends: ${misc:Depends}, bash, python3, python3-numpy, libgsm1
+Depends: ${misc:Depends}, bash, python3, python3-numpy, libgsm1, libosmocoding0, libosmogsm20, osmo-banc-repo
 Recommends: osmo-bts-trx, pulseaudio-utils
 Suggests: gr-gsm, gr-osmosdr
 Description: The air of the GSM bench: bridge between the Osmocom network and the emulated phone
