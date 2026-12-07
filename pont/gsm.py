@@ -86,8 +86,12 @@ _cod.gsm0503_tch_fr_encode.argtypes = [ctypes.POINTER(ubit), ctypes.POINTER(ctyp
 _cod.gsm0503_tch_fr_decode.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(sbit), ctypes.c_int,
                                        ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
 _cod.gsm0503_tch_hr_encode.argtypes = [ctypes.POINTER(ubit), ctypes.POINTER(ctypes.c_uint8), ctypes.c_int]
-_cod.gsm0503_tch_hr_decode2.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(sbit), ctypes.c_int,
-                                        ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+# libosmocore < 1.9 (noble: 1.7.0) has no gsm0503_tch_hr_decode2: the old gsm0503_tch_hr_decode
+# returns/takes speech as 15 bytes (RFC 5993 ToC first) instead of the 14 of TS 101 318.
+_HR2 = hasattr(_cod, "gsm0503_tch_hr_decode2")
+_hr_decode = _cod.gsm0503_tch_hr_decode2 if _HR2 else _cod.gsm0503_tch_hr_decode
+_hr_decode.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(sbit), ctypes.c_int,
+                       ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
 _gsm = _lib("osmogsm")
 _gsm.osmo_a5.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_uint8), ctypes.c_uint32,
                          ctypes.POINTER(ubit), ctypes.POINTER(ubit)]
@@ -159,6 +163,8 @@ def tch_hr_encode_into(buf, payload):
     speech, 23 of FACCH/H, or None/empty for the dummy speech block (inverted CRC3, BFI on
     the BTS side). Returns the libosmocoding rc (0 = OK)."""
     if payload:
+        if not _HR2 and len(payload) == HR_BYTES:
+            payload = b"\x00" + bytes(payload)
         data = (ctypes.c_uint8 * len(payload))(*payload)
         return _cod.gsm0503_tch_hr_encode(buf, data, len(payload))
     return _cod.gsm0503_tch_hr_encode(buf, None, 0)
@@ -172,7 +178,9 @@ def tch_hr_decode(bursts6, odd):
     out = (ctypes.c_uint8 * MACBLOCK_LEN)()
     ne = ctypes.c_int()
     nb = ctypes.c_int()
-    rc = _cod.gsm0503_tch_hr_decode2(out, buf, 1 if odd else 0, ctypes.byref(ne), ctypes.byref(nb))
+    rc = _hr_decode(out, buf, 1 if odd else 0, ctypes.byref(ne), ctypes.byref(nb))
+    if not _HR2 and rc == HR_BYTES + 1:
+        return HR_BYTES, bytes(out)[1:] + b"\x00"
     return rc, bytes(out)
 
 
