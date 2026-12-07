@@ -24,7 +24,13 @@ jobs:
         run: |
           sudo add-apt-repository -y ppa:pl4ystore/ppa
           sudo apt-get update
-          sudo apt-get install -y osmo-banc-repo
+          # not yet in the PPA (an upload on its way): built from osmo-ppa's main, the same package
+          if ! sudo apt-get install -y osmo-banc-repo; then
+            git clone -q --depth 1 https://github.com/bbaranoff/osmo-ppa /tmp/osmo-ppa
+            bash /tmp/osmo-ppa/osmo-all/assemble.sh /tmp/osmo-all
+            (cd /tmp/osmo-all && dpkg-buildpackage -d -us -uc -b)
+            sudo apt-get install -y /tmp/osmo-banc-repo_*_all.deb
+          fi
           sudo apt-get update
       - name: Install it
         run: |
