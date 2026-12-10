@@ -4,6 +4,7 @@
 # subscribers x timeslots) and its radio (the same air as I/Q over rtl_tcp, for gr-gsm).
 #
 #   interface                     starts the bridge and the radio, with the effective values
+#   interface --grgsm             the same, the bridge to the gr-gsm layer 1 of QEMU (pont.py)
 #   interface air                 the air between several Calypsos, instead of the bridge
 #   interface stop | status | restart
 #   interface show                the effective values, with where each comes from
@@ -123,11 +124,20 @@ a_jour()  { local pid="$1" k v
             while IFS=$'\t' read -r k v _; do
                 [ "$(tr '\0' '\n' < "/proc/$pid/environ" | sed -n "s/^$k=//p" | head -1)" = "$v" ] || { echo "interface : le pont tourne avec $k différent ($v attendu)" >&2; return 1; }
             done < <(effectif); return 0; }
+mode_de() { tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | grep -q 'pont_dsp\.py' && echo dsp || echo grgsm; }
+meme_mode() { local p="$1" o voulu=dsp; shift; for o in "$@"; do [ "$o" = --grgsm ] && voulu=grgsm; done
+              [ "$(mode_de "$p")" = "$voulu" ]; }
 lancer()  { local quoi="$1" n p annonce py; shift; [ "${1:-}" = -- ] && shift
             role "interface : l'air du banc - le pont BTS <-> DSP, sa graine, sa radio (rtl_tcp)"
             [ -f "$NORF" ] || { echo "interface : $NORF absent" >&2; exit 1; }
             for n in pont air; do
                 if p="$(pid_de "$n")"; then
+                    # the mode of the bridge: pont.py (--grgsm, the gr-gsm layer 1 of QEMU, GSMTAP
+                    # 4730/4731) or pont_dsp.py (the DSP). A bridge of the other mode feeds nobody
+                    # (osmo-all --no-rom: « FBSB RESP: result=255 », no cell): it is restarted.
+                    if [ "$quoi" = pont ] && ! meme_mode "$p" "$@"; then
+                        echo "interface : le pont tourne dans l'autre mode ($(mode_de "$p")) : relancé"; arreter; break
+                    fi
                     if a_jour "$p"; then echo "interface : $n déjà en marche (pid $p), valeurs à jour"; etat >/dev/null; exit 0; fi
                     arreter; break
                 fi
@@ -232,6 +242,7 @@ case "${1:-}" in
     status|--status) etat ;;
     restart)         arreter; shift; lancer pont "$@" ;;
     air)             shift; lancer air "$@" ;;
+    --grgsm)         lancer pont "$@" ;;
     ''|start|pont)   [ $# -gt 0 ] && shift; lancer pont "$@" ;;
     *)      echo "interface : commande inconnue : $1 (--help)" >&2; exit 2 ;;
 esac
