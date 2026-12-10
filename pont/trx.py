@@ -102,10 +102,11 @@ class Clock:
         self._echeance = 0.0
         self._t_prec = None
         self._dsp_prec = None
+        self._tick_prec = None
         self._dit = False
 
     def _lire_dsp(self):
-        """BTS frame the DSP requests, or None if it is not synchronised yet."""
+        """(BTS frame the DSP requests, or None if it is not aligned yet ; DSP tick, or None)."""
         try:
             if self._fd is None:
                 self._fd = os.open(HORLOGE, os.O_RDONLY)
@@ -114,21 +115,25 @@ class Clock:
             if self._fd is not None:
                 os.close(self._fd)
                 self._fd = None
-            return None
+            return None, None
         if len(b) < 16:
-            return None
-        seq, cale, fn_bts, _tick = struct.unpack("<IIII", b)
-        return fn_bts % gsm.HYPERFRAME if (seq and cale) else None
+            return None, None
+        seq, cale, fn_bts, tick = struct.unpack("<IIII", b)
+        if not seq:
+            return None, None
+        return (fn_bts % gsm.HYPERFRAME if cale else None), tick
 
     def _reguler(self, now):
         """Called under lock, at most once per HORLOGE_PERIODE."""
         if now < self._echeance:
             return
         self._echeance = now + HORLOGE_PERIODE
-        dsp = self._lire_dsp()
+        dsp, tick = self._lire_dsp()
         if dsp is None:
             self._t_prec = self._dsp_prec = None
+            self._suivre_ticks(now, tick)
             return
+        self._tick_prec = None
         if not self._dit:
             self._dit = True
             log.info("horloge asservie au DSP (%s, avance visee %d trames, ralentissement max x%g)",
@@ -148,6 +153,36 @@ class Clock:
             ecart -= gsm.HYPERFRAME
         cible = dur_dsp * (1.0 + HORLOGE_KP * ecart / HORLOGE_PHASE_N)
         cible = min(max(cible, gsm.FRAME_DUR * 0.5), gsm.FRAME_DUR * HORLOGE_MAX)
+        dur = 0.7 * self.dur + 0.3 * cible
+        self.t0 = now - f * dur                      # rebase: fn() stays continuous
+        self.dur = dur
+
+    def _suivre_ticks(self, now, tick):
+        """DSP NOT ALIGNED: FOLLOW ITS TICK RATE, NOT THE LAST SLAVED SPEED.
+        Before the first alignment (and after a loss) the BSP plays the BTS frames in order, one
+        per tick (calypso_bsp.c, bsp_ts0_service without offset): the right speed is the tick
+        rate, with no phase to hold. Keeping the last slaved speed instead froze the clock at
+        whatever it had measured last. Measured on the bench after a c54x_exe restart: the BTS
+        at 115.7 frames/s (x0.53) for good, a BTS frame on one tick in two, the 12-frame FB
+        windows covering 6 frames, and the FB1 search, which starts right after an FCCH, ending
+        before the next one: every FBSB lost.
+        A period is measured only between two periods where the DSP also ticked: the period in
+        which it stops or restarts holds dead time and would read as a slow DSP. Stopped, the
+        clock keeps its speed."""
+        if tick is None:
+            self._tick_prec = None
+            return
+        obs = self._tick_prec or []
+        obs = (obs + [(now, tick)])[-4:]
+        self._tick_prec = obs
+        if len(obs) < 4:
+            return
+        av = [(obs[k + 1][1] - obs[k][1]) & 0xFFFFFFFF for k in range(3)]
+        if any(a <= 0 or a > gsm.HYPERFRAME // 2 for a in av):
+            return                                   # stopped, restarting or restarted
+        cible = (obs[2][0] - obs[1][0]) / av[1]      # tick rate over the middle period
+        cible = min(max(cible, gsm.FRAME_DUR * 0.5), gsm.FRAME_DUR * HORLOGE_MAX)
+        f = (now - self.t0) / self.dur
         dur = 0.7 * self.dur + 0.3 * cible
         self.t0 = now - f * dur                      # rebase: fn() stays continuous
         self.dur = dur
