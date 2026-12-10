@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 """radio.py - the radio of the interface: the air of the bench as I/Q, for SDR tools (2026-12-06).
 
 On real air one plugs a receiver and runs grgsm_capture, grgsm_livemon, a spectrum. Here the air

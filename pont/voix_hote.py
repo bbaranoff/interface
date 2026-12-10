@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 """voix_hote.py - the voice of the C139 Magnetite coded by the host (PONT_VOIX_HOTE=1).
 
 The mask-ROM vocoder does not keep up: the emulated C54x runs at ~9.5 ms per frame when

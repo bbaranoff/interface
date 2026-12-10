@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont_dsp.py - the bridge of the DSP setup (c54x_exe --arm, bursts to the
 # C54x BSP on --dsp-port 6702). The grgsm setup has its own entry point,
 # pont.py, with its own defaults; both share the package (trx, downlink,

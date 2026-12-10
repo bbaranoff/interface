@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/tchh.py - one TCH/H subchannel as seen from the mobile (GSM-HR, FACCH/H).
 #
 # The bridge codes the whole uplink TCH (speech, FACCH, SACCH/T) on behalf of the

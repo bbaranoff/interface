@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/dsp/dedicated.py - calypso_dcch_cfg as written by the QEMU tap of the
 # DSP setup (qosmo hw/arm/calypso/calypso_dcch_tap.c).
 #

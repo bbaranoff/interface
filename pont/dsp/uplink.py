@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/dsp/uplink.py - the uplink of the DSP bridge.
 #
 # The side bands are those of c54x_exe (src/montant.c), same paths and same

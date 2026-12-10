@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 """tests_air.py - the seed (pont/graine.py) and the multiplexer (pont/air.py --graine), off the bench.
 
 A real Graine with a fake Trx, a real air.py as a child, a fake BSP (udp) and a fake TX ring for

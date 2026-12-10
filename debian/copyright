@@ -4,6 +4,9 @@ Source: https://github.com/bbaranoff/interface
 
 Files: *
 Copyright: 2026 bbaranoff
+Comment: Indirect author: Vadim Yanitskiy (fixeria): the bridge (pont/) takes its idea
+ from fake_trx (osmocom-bb, src/target/trx_toolkit). Code written with the support of
+ Osmocom's work; not affiliated with or endorsed by Osmocom.
 License: GPL-3+
  Taken out of osmo-operator (GNU GPL version 3 or later). On Debian systems the
  full text is in /usr/share/common-licenses/GPL-3.

@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/tests_horloge.py - offline check of the slaved bench clock (pont/trx.py, Clock).
 #
 #   cd interface && python3 -m pont.tests_horloge

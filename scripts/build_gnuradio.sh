@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 set -euo pipefail
 
 # scripts/build_gnuradio.sh - GNU Radio 3.10 + gr-osmosdr + gr-gsm dans /root/.env

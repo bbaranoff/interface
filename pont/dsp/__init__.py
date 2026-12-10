@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/dsp - the bridge of the DSP setup (c54x_exe --arm, C54x BSP on udp/6702).
 #
 # The dedicated state of the pont/ package (TCH, ciphering, Kc) lives at the

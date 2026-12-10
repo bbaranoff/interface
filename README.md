@@ -74,3 +74,12 @@ Each instance has its own `/dev/shm` (the host's `/dev/shm/calypsoN`, private mo
 DSP socket (`/tmp/calypso_dspN.sock`), BSP port, L1CTL socket (`/tmp/osmocom_l2_N`) and mobile
 config (`/tmp/interface/mobile_instanceN.cfg`). `/tmp/osmocom_l2_1` is NOT a second phone: it is
 the second L1CTL socket of the bench phone (`qosmocon -N`).
+
+## Authors
+
+- bbaranoff (author)
+- Indirect author: Vadim Yanitskiy (fixeria). The bridge (`pont/`) takes its idea from his
+  fake_trx (osmocom-bb, `src/target/trx_toolkit`).
+
+Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit). Not
+affiliated with or endorsed by Osmocom.

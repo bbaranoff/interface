@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/dsp/downlink.py - the downlink of the DSP bridge, without the grgsm outputs.
 #
 # In the DSP setup, QEMU runs with CALYPSO_DSP_EXTERN=1: its gr-gsm layer 1 is

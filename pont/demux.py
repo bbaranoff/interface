@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/demux.py - THE DEMULTIPLEXER at the input of the bridge: eight lanes, one per timeslot.
 #
 # What enters the bridge is a multiplex. The BTS sends ONE TRXD stream where the eight timeslots of

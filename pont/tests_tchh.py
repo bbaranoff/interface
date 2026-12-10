@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/tests_tchh.py - offline check of pont/tchh.py against the BTS side of osmo-bts.
 #
 #   cd osmo-operator && python3 -m pont.tests_tchh

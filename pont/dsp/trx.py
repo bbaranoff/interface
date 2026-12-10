@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/dsp/trx.py - the Trx of the DSP bridge.
 #
 # The copy of every burst to the C54x BSP (UDP dsp_port, 8-byte header + 148

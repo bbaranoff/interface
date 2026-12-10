@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont.py - the bridge of the GRGSM setup (gr-gsm layer 1 inside QEMU).
 #
 # Inspired by fake_trx by fixeria (Vadim Yanitskiy): osmocom-bb, src/target/trx_toolkit

@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/graine.py - THE SEED: the one socket through which the bridge gives the air away.
 #
 # The bridge holds the BTS (TRXC, clock, TRXD) and the bench mobile. Every other Calypso

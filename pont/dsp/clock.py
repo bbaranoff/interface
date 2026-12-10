@@ -1,3 +1,5 @@
+# Code written with the support of Osmocom's work (osmocom-bb, libosmocore, trx_toolkit).
+# Indirect author: Vadim Yanitskiy (fixeria), fake_trx. Not affiliated with or endorsed by Osmocom.
 # pont/dsp/clock.py - the DSP bridge clock: the advance follows the BTS.
 #
 # THE BTS ADVANCE IS CARRIED DYNAMICALLY OVER TO THE DSP.
