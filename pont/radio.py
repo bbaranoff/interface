@@ -27,6 +27,7 @@ time gives a slower stream, never a hole. Nothing is modulated while nobody list
 Several seeds (several cells): --graine 6791,6792. Each brings its carriers into the same matrix.
 """
 import argparse
+import os
 import logging
 import select
 import socket
@@ -43,7 +44,11 @@ SYMBOLE_HZ = 1625000.0 / 6.0             # 270833.33 symbols per second
 OSR = 4                                  # the modulator works at 4 samples per symbol
 TRAME_SYM = 1250.0                       # 8 timeslots of 156.25 symbols
 SLOT_SYM = 156.25
-RETARD = 3                               # frames kept back before a frame leaves (late uplink)
+# frames kept back before a frame leaves: the uplink comes late. Measured on the bench (2026-12-10),
+# behind the newest downlink frame: DSP bridge within 3, gr-gsm bridge (pont.py) 15 to 17. With 3,
+# every uplink burst of the gr-gsm mode came after its frame had left: an empty uplink carrier.
+# 20 frames = 92 ms of delay, nothing for grgsm_capture. RADIO_RETARD to change it.
+RETARD = int(os.environ.get("RADIO_RETARD", "20"))
 
 
 def frequences(arfcn):
