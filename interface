@@ -216,7 +216,9 @@ instance() {
         msisdn=$((node * 100000 + op * 100 + n))
         [ -n "$imsi" ] && [ ${#ki} = 32 ] || { echo "interface : instance $n : pas d'IMSI ou de Ki comp128 dans $1" >&2; return 1; }
         if [ -f "$sim" ] && command -v socat >/dev/null 2>&1; then
-            bash "$sim" hlr --creer --imsi "$imsi" --ms "$n" --op "$op" 2>&1 | sed 's/^/  /'
+            # --ki and --msisdn: THE SIM's (the config's), not osmo-sim.sh's plan (a SIM with another Ki, e.g.
+            # a TP variant, would get the plan's key in the HLR and be refused)
+            bash "$sim" hlr --creer --imsi "$imsi" --ms "$n" --op "$op" --ki "$ki" --msisdn "$msisdn" 2>&1 | sed 's/^/  /'
             [ "${PIPESTATUS[0]}" = 0 ] && return 0
             echo "  (osmo-sim.sh a echoue : le VTY directement)"
         fi
