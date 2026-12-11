@@ -14,13 +14,15 @@
 #   interface unset KEY           removes it from /etc/default/osmo-interface (back to the default)
 #   interface run CMD [ARGS...]   runs CMD with the interface in its environment
 #   interface files               the files read, in order
-#   interface instance N [dspcon|qosmocon|mobile|CMD] [ARGS...]
+#   interface instance N [dspcon|qosmocon|mobile|abonne|CMD] [ARGS...]
 #                                 ONE MORE PHONE, plugged HOT on the running interface (N = 2..6):
 #                                   sudo interface instance 2 dspcon
 #                                   sudo interface instance 2 qosmocon
 #                                   sudo interface instance 2 mobile
 #                                 its own /dev/shm (the host's /dev/shm/calypsoN), DSP socket, BSP
-#                                 port, L1CTL socket, mobile config (VTY 4247 + 100*(N-1), IMSI + N-1).
+#                                 port, L1CTL socket, mobile config (VTY 4247 + 100*(N-1), IMSI + N-1,
+#                                 Ki byte 15 = N) and its HLR subscriber (abonne: only that, prints
+#                                 the config: a Magnetite takes it as CALYPSO_SIM_CFG).
 #                                 Alone: the state of instance N. Any other CMD runs in its /dev/shm.
 #
 # The bench, command by command:  interface  osmocom  dspcon  qosmocon  mobile  [grgsm] [pbx] [configs]
@@ -186,17 +188,60 @@ instance() {
         return 0
     fi
     local cmd="$1"; shift
-    if [ "$cmd" = mobile ]; then      # no /dev/shm: only its own config, derived from the bench's
+    # [2026-12-11] THE SUBSCRIBER OF INSTANCE N, as osmo-operator's plan (lib/ms-cfg.sh, run module
+    # 21-abonnes-hlr): IMSI of the bench + N-1, Ki 00 11 .. dd <N> <op> (byte 15 = the MS number),
+    # MSISDN node*100000 + op*100 + N. The config of the instance carries that SIM (the mobile reads
+    # it; a Magnetite takes it as CALYPSO_SIM_CFG), and the HLR gets the subscriber with that key:
+    # the module sim's osmo-sim.sh hlr --creer when installed (it checks the key in the database),
+    # else the same two VTY steps here. « interface instance N abonne »: both, then the config's path.
+    cfg_instance() {
         local src="${MOBILE_CFG:-$HOME/.osmocom/bb/mobile.cfg}" dst="$RUN/mobile_instance$n.cfg"
-        [ $# -gt 0 ] && exec mobile "$@"
-        [ -r "$src" ] || { echo "interface : $src illisible (sudo install_configs mobile, ou MOBILE_CFG=...)" >&2; exit 1; }
+        [ -r "$src" ] || { echo "interface : $src illisible (sudo install_configs mobile, ou MOBILE_CFG=...)" >&2; return 1; }
         mkdir -p "$RUN"
         awk -v n="$n" -v vty="$vty" -v l2="$l2" '
             $1 == "bind" && $2 == "127.0.0.1" && $3 ~ /^[0-9]+$/ && !v { sub(/[0-9]+$/, vty); v = 1 }
             $1 == "layer2-socket" { sub(/[^ ]+$/, l2) }
             $1 == "sap-socket"    { sub(/[^ ]+$/, "/tmp/osmocom_sap_" n) }
             $1 == "imsi" && $2 ~ /^[0-9]+$/ { i = sprintf("%015d", $2 + n - 1); sub(/[0-9]+$/, i) }
-            { print }' "$src" > "$dst" || exit 1
+            $1 == "ki" && $2 == "comp128" && NF == 18 { $17 = sprintf("%02x", n); $0 = "  " $0 }
+            { print }' "$src" > "$dst" || return 1
+        echo "$dst"
+    }
+    abonne_hlr() {   # $1: the instance's config
+        local imsi ki op node msisdn port="${HLR_VTY_PORT:-4258}" sim="${GSM_ROOT:-/opt/GSM}/sim/tools/osmo-sim.sh"
+        imsi="$(awk '$1 == "imsi" {print $2; exit}' "$1")"
+        ki="$(awk '$1 == "ki" && $2 == "comp128" {for (i = 3; i <= NF; i++) printf "%s", $i; exit}' "$1")"
+        op=$((10#${imsi:5:4})); node="$(sed -n 's/^PLAN_NODE=//p' /etc/osmocom/radio-plan.env 2>/dev/null | tail -1)"
+        case "$node" in [1-9]) ;; *) node=1 ;; esac
+        msisdn=$((node * 100000 + op * 100 + n))
+        [ -n "$imsi" ] && [ ${#ki} = 32 ] || { echo "interface : instance $n : pas d'IMSI ou de Ki comp128 dans $1" >&2; return 1; }
+        if [ -f "$sim" ] && command -v socat >/dev/null 2>&1; then
+            bash "$sim" hlr --creer --imsi "$imsi" --ms "$n" --op "$op" 2>&1 | sed 's/^/  /'
+            [ "${PIPESTATUS[0]}" = 0 ] && return 0
+            echo "  (osmo-sim.sh a echoue : le VTY directement)"
+        fi
+        vty_hlr() {   # one line at a time: the HLR drops what comes before its prompt
+            { printf 'enable\r\n'; sleep 0.3; for c in "$@"; do printf '%s\r\n' "$c"; sleep 0.3; done; printf 'exit\r\n'; sleep 0.5; } \
+            | if command -v socat >/dev/null 2>&1; then timeout 10 socat -T 5 - "TCP:127.0.0.1:$port"
+              else timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port; cat >&3 & cat <&3"; fi 2>/dev/null; }
+        local fiche; fiche="$(vty_hlr "subscriber imsi $imsi show")"
+        grep -q "IMSI: $imsi" <<<"$fiche" || vty_hlr "subscriber imsi $imsi create" >/dev/null
+        grep -q "MSISDN: [0-9]" <<<"$fiche" || vty_hlr "subscriber imsi $imsi update msisdn $msisdn" >/dev/null
+        vty_hlr "subscriber imsi $imsi update aud2g comp128v1 ki $ki" >/dev/null
+        vty_hlr "subscriber imsi $imsi show" | grep -q "IMSI: $imsi" \
+            && echo "  HLR : abonne $imsi, MSISDN $msisdn, Ki ${ki:0:8}... (COMP128v1)" \
+            || { echo "interface : instance $n : HLR injoignable (VTY $port) : abonne $imsi non cree" >&2; return 1; }
+    }
+    if [ "$cmd" = abonne ]; then
+        local c; c="$(cfg_instance)" || exit 1
+        abonne_hlr "$c" >&2 || exit 1
+        echo "$c"; exit 0
+    fi
+    if [ "$cmd" = mobile ]; then      # no /dev/shm: only its own config, derived from the bench's
+        local dst
+        [ $# -gt 0 ] && exec mobile "$@"
+        dst="$(cfg_instance)" || exit 1
+        abonne_hlr "$dst" >&2 || echo "interface : instance $n : le mobile demarre, mais le reseau le refusera" >&2
         role "interface : instance $n : mobile -c $dst (telnet 127.0.0.1 $vty, IMSI $(awk '$1 == "imsi" {print $2; exit}' "$dst"))"
         if ! ecoute "$l2"; then
             echo "interface : attente de qosmocon ($l2) : sudo interface instance $n qosmocon" >&2
