@@ -145,6 +145,13 @@ def micro_reel():
         return
     sources = [l.split("\t")[1] for l in pactl("list", "short", "sources").splitlines() if "\t" in l]
     materiel = [s for s in sources if s.startswith("alsa_input") and not s.endswith(".monitor")]
+    # Hardware input: VSP_MICRO if set, else the default source (the one the
+    # desktop records from), else the first alsa_input. The first in the list
+    # may be an empty jack input that only gives zeros.
+    choix = os.environ.get("VSP_MICRO") or pactl("get-default-source").strip()
+    if choix in materiel:
+        materiel.remove(choix)
+        materiel.insert(0, choix)
     micro = "osmo_mic_ec" if "osmo_mic_ec" in sources else (materiel[0] if materiel else None)
     if not micro:
         journal("micro reel : aucune entree materielle")
