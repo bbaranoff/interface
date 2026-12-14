@@ -100,7 +100,10 @@ def haut_parleur(dl):
     while True:
         w = struct.unpack_from("<I", dl, 0)[0]
         if lu is None:
-            lu = (w - GIGUE) & 0xFFFFFFFF
+            # start AT the write position (2026-12-14): the ring is a file of /dev/shm that keeps the
+            # sound of the previous run; starting GIGUE behind played its last 60 ms at every start
+            # of the bench (a "pop" in the loudspeaker)
+            lu = w
         dispo = (w - lu) & 0xFFFFFFFF
         if dispo > N or dispo > GIGUE + cible:           # ring behind: catch up
             n_jete += (dispo - GIGUE) if dispo <= N else 0
