@@ -18,7 +18,7 @@ Here, for ANY number of instances:
     the bridge codes the whole uplink of that timeslot, as TchScheduler does for the bench mobile;
   - /dev/shm/calypsoN/pont_tch_hote holds the timeslot while it lasts: the air reads it, keeps the
     instance's channel (no ROM burst comes any more) and drops the ROM's own TCH bursts.
-  - THE VOICE (PONT_VOIX_ANNEXES=1; off by default, not proven yet). Downlink hands over the bursts of that timeslot
+  - THE VOICE (PONT_VOIX_ANNEXES=0: none). Downlink hands over the bursts of that timeslot
     (tch_dl): each FR frame of the BTS is decoded (libgsm) and played on the host; the host's
     microphone is coded into the uplink TCH - pont/voix_hote.py, as for a Magnetite bench mobile.
     One loudspeaker and one microphone: every open annex TCH is heard, and hears the microphone.
@@ -154,6 +154,20 @@ class Annexes(threading.Thread):
         self._tenus = (0.0, {})
         self.par_tn = {}            # tn -> Annexe, the armed TCHs (read by Downlink for every burst)
         self.voix = None            # VoixHote, started at the first TCH (False: no voice)
+        self.file_dl = collections.deque(maxlen=512)    # (annexe, fn, burst), downlink TCH bursts to decode
+
+    def _descendant(self):
+        """The thread "annexes-dl": the downlink TCH bursts queued by tient(), decoded aside."""
+        while True:
+            try:
+                a, fn, burst = self.file_dl.popleft()
+            except IndexError:
+                time.sleep(0.004)
+                continue
+            try:
+                self.tch_dl(a, fn, burst)
+            except Exception as e:
+                log.warning("instance %d : TCH descendant : %s", a.n, e)
 
     # -- the voice of the host -----------------------------------------------------------------
     class _File:
@@ -179,8 +193,8 @@ class Annexes(threading.Thread):
         if self.voix is not None:
             return
         self.voix = False
-        if os.environ.get("PONT_VOIX_ANNEXES", "0") != "1":
-            log.info("annexes : pas de voix (PONT_VOIX_ANNEXES=1 pour l'essayer)")
+        if os.environ.get("PONT_VOIX_ANNEXES", "1") == "0":
+            log.info("annexes : pas de voix (PONT_VOIX_ANNEXES=0)")
             return
         try:
             import shutil
@@ -208,6 +222,7 @@ class Annexes(threading.Thread):
             v.ul = vsp_audio.anneau("/dev/shm/pont_voix_annexes_ul")
             v.dl = vsp_audio.anneau("/dev/shm/pont_voix_annexes_dl")
             v.start()
+            threading.Thread(target=self._descendant, name="annexes-dl", daemon=True).start()
             self.voix = v
             log.info("annexes : voix de l'hote pour les TCH des autres instances (%s, %s)", vsp_audio.SINK, vsp_audio.SOURCE)
         except Exception as e:
@@ -437,6 +452,13 @@ def demarrer(cfg, clock, trx, stats):
         log.info("annexes : TCH des autres instances non code (PONT_TCH_ANNEXES=0)")
         return None
     _actives = Annexes(cfg, clock, trx, stats)
+    # a flag left by a bridge that was stopped during a call: the air would drop every burst of that
+    # instance, which then never registers again (seen 2026-12-14)
+    for _n, rep in _actives._instances():
+        try:
+            open(os.path.join(rep, "pont_tch_hote"), "w").close()
+        except OSError:
+            pass
     _actives.start()
     # the voice, now and aside: looking for the sound server takes a second, and done at the
     # ASSIGNMENT COMMAND, in the downlink thread, it made the assignment fail (2026-12-14)
@@ -457,8 +479,8 @@ def tient(tn, fn, burst):
     a = ann.par_tn.get(tn)
     if a is None:
         return False
-    try:
-        ann.tch_dl(a, fn, burst)
-    except Exception as e:
-        log.warning("instance %d : TCH descendant : %s", a.n, e)
+    # NOTHING IS DECODED HERE. Decoded in this thread (the bridge's downlink), the firmware of the
+    # instance fell 20 frames after its switch to the TCH, every time (2026-12-14). The burst is
+    # queued, the thread "annexes-dl" decodes it.
+    ann.file_dl.append((a, fn, bytes(burst)))
     return True
