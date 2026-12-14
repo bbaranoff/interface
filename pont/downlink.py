@@ -5,7 +5,7 @@ import os
 import socket
 import struct
 
-from . import graine, gsm
+from . import annexes, graine, gsm
 from .tchh import TchHRecepteur
 
 _dcch_gen = [0]   # generation of calypso_dcch_cfg (IMM ASS), see CHANNEL RELEASE
@@ -116,6 +116,8 @@ class Downlink:
                     feed.sch(fn)
             elif tn == actif():
                 tch(tn, fn, burst)
+            elif annexes.tient(tn, fn, burst):
+                pass                            # the TCH of another instance (pont/annexes.py)
             elif plan is not None:
                 signalling(tn, fn, burst, plan)
         return "+".join(noms), voie
@@ -160,6 +162,16 @@ class Downlink:
             return
         fn0 = fn - (m51 - base)
         ss, elsewhere = self._active_subchannel(tn, plan)
+        # THE SDCCH OF ANOTHER INSTANCE (pont/annexes.py): its ASSIGNMENT COMMAND arms ITS TCH, not
+        # the bench mobile's (it used to: every block read here went to _rr_downlink and tch.arm)
+        if base in plan.sdcch_dl:
+            ann = annexes.actives()
+            if ann is not None:
+                sub = plan.sdcch_dl.index(base)
+                if (ss is None or elsewhere or sub != ss) and ann.instance_sur(tn, sub, plan.n_sub == 8) is not None:
+                    if not gsm.is_dummy(burst):
+                        ann.sdcch_bloc(tn, fn0, fn, burst, sub, plan.n_sub == 8)
+                    return
         if elsewhere and base in plan.ded_bases:
             self.stats.dl_skipped += 1
             return

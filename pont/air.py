@@ -357,7 +357,23 @@ class Instance:
         self.retenue = 0.0                               # time of the IMM ASS kept
         self.vu = 0.0                                    # last normal burst
         self.bsp_lu = (0.0, 0)                           # (time, tn) read in calypso_bsp_dedie
-        self.rach = self.nb = self.dl = 0
+        self.hote_lu = (0.0, 0)                          # (time, tn) read in pont_tch_hote
+        self.rach = self.nb = self.dl = self.ecartes = 0
+
+    def tch_hote(self):
+        """Timeslot of the TCH the BRIDGE codes for this instance (pont/annexes.py writes it in
+        calypsoN/pont_tch_hote at the ASSIGNMENT COMMAND), 0 when none; read at most every 20 ms."""
+        t, tn = self.hote_lu
+        now = time.monotonic()
+        if now - t >= 0.02:
+            try:
+                with open(os.path.join(self.rep, "pont_tch_hote")) as f:
+                    txt = f.read(8).strip()
+                tn = int(txt) if txt else 0
+            except (OSError, ValueError):
+                tn = 0
+            self.hote_lu = (now, tn)
+        return tn if 1 <= tn <= 7 else 0
 
     def tn_bsp(self, defaut):
         """Timeslot the instance itself serves (its calypso_bsp_dedie, "tn=<n> ..."), read at most
@@ -539,6 +555,14 @@ class Multiplexeur:
                 else:
                     i.nb += 1
                     i.vu = time.monotonic()
+                    if i.tch_hote():
+                        # the bridge codes this instance's TCH (FACCH, SACCH, speech): the ROM's own
+                        # bursts would collide with it, on the TCH as on the SDCCH it has left
+                        i.ecartes += 1
+                        if i.ecartes <= 3 or i.ecartes % 1000 == 0:
+                            print("air : instance %d : burst ROM #%d ecarte, son TCH (TS%d) est code par le pont (%d)"
+                                  % (i.n, seq, i.tch_hote(), i.ecartes), flush=True)
+                        continue
                     tn = i.tn_bsp(i.tn) if i.tn is not None else self.tn_defaut
                 try:
                     self.sk.sendto(p.MONTANT_N + bytes([i.n & 0xFF, tn & 7]) + struct.pack(">I", fn % HYPERFRAME)
@@ -570,7 +594,9 @@ class Multiplexeur:
                     self.muet = True
                     print("air : le pont ne repond plus : j'appelle toujours (%s:%d)" % self.seed, flush=True)
                 for i in self.instances:
-                    if i.tn is not None and now - i.vu > LIBERE_S:
+                    if i.tn is not None and i.tch_hote():
+                        i.vu = now                       # on a TCH coded by the bridge: no ROM burst is expected
+                    elif i.tn is not None and now - i.vu > LIBERE_S:
                         i.liberer("plus de burst montant")
             recu = self.recevoir()
             monte = self.monter()

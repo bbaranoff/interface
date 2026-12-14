@@ -28,7 +28,7 @@ import time
 
 from .. import _guarded
 from .. import config as _config
-from .. import graine
+from .. import annexes, graine
 from ..cipher import Cipher
 from ..gsm import load_timeslots, plan_for
 from ..record import Recorder
@@ -112,6 +112,7 @@ def main(argv=None):
     # THE SEED AND ITS AIR: every other Calypso instance (PONT_INSTANCES) is served by pont/air.py,
     # which subscribes to the seed; the bridge launches it (PONT_AIR=0: by hand).
     if graine.demarrer(cfg, clock, trx) is not None:
+        annexes.demarrer(cfg, clock, trx, stats)       # their TCH, coded here (pont/annexes.py)
         graine.lancer_air(os.environ.get("PONT_INSTANCES", "").replace(",", " ").split())
     for t in threads:
         t.start()
