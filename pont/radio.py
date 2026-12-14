@@ -48,7 +48,7 @@ SLOT_SYM = 156.25
 # behind the newest downlink frame: DSP bridge within 3, gr-gsm bridge (pont.py) 15 to 17. With 3,
 # every uplink burst of the gr-gsm mode came after its frame had left: an empty uplink carrier.
 # 20 frames = 92 ms of delay, nothing for grgsm_capture. RADIO_RETARD to change it.
-RETARD = int(os.environ.get("RADIO_RETARD", "20"))
+RETARD = int(os.environ.get("RADIO_RETARD", "40"))
 
 
 def frequences(arfcn):
