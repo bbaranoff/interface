@@ -90,7 +90,20 @@ arreter() { local n p; for n in voix radio pont air; do
                 kill "$p" 2>/dev/null
                 for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
                 kill -9 "$p" 2>/dev/null; rm -f "$RUN/$n.pid"; echo "interface : $n arrêté (pid $p)"
-            done; }
+            done; orphelins; }
+# [2026-12-14] THE ORPHAN BRIDGE. A bridge whose pid file is gone or names a dead process (a start
+# that failed over it rewrites pont.pid) still holds the TRX ports: every later start died on
+# « Address already in use » (osmo-all: code 1), and « interface stop » did not see it. A bridge of
+# THIS tree, in OUR mount namespace (an instance has its own, in its own), that no pid file names is
+# stopped with the rest.
+orphelins() { local p c; for p in $(pgrep -f "$TREE/pont/(pont_dsp|pont)\.py" 2>/dev/null); do
+                  [ "$(readlink "/proc/$p/ns/mnt" 2>/dev/null)" = "$(readlink /proc/$$/ns/mnt)" ] || continue
+                  [ "$p" = "$(pid_de pont)" ] && continue
+                  c="$(pgrep -P "$p" | tr '\n' ' ')"
+                  kill "$p" $c 2>/dev/null
+                  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
+                  kill -9 "$p" $c 2>/dev/null; echo "interface : pont orphelin arrêté (pid $p)"
+              done; }
 etat()    { local n p r=1; for n in pont air; do
                 if p="$(pid_de "$n")"; then echo "interface : $n en marche (pid $p, $RUN/$n.log)"; r=0; fi
             done
@@ -144,6 +157,7 @@ lancer()  { local quoi="$1" n p annonce py; shift; [ "${1:-}" = -- ] && shift
                     arreter; break
                 fi
             done
+            [ "$quoi" = pont ] && orphelins
             eval "$(effectif | while IFS=$'\t' read -r k v _; do printf 'export %s=%q\n' "$k" "$v"; done)"
             mkdir -p "$RUN"
             if [ "$quoi" = pont ]; then annonce="pont TRX : ports"; export UL_RAW="${UL_RAW:-1}"; else annonce="air :"; fi
