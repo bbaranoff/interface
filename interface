@@ -279,6 +279,15 @@ instance() {
                   rm -f "$l2"; a=(qosmocon -s "$l2" -N 0 -D "$dsp" "$@")
                   [ $# -eq 0 ] && a+=(-m romload -i 100 "${QOSMOCON_FIRMWARE:-${GSM_ROOT:-/opt/GSM}/firmware/board/compal_e88/layer1.highram.bin}") ;;
     esac
+    # [2026-12-15] ONE CORE PER DSP. dspcon pins its DSP (SCHED_FIFO) on the third core, the same for
+    # every instance: with the bench and two instances there, the last one started got ~10 % of it,
+    # ran at 167 frames/s instead of 217 and lived 40 s behind the BTS: its IMMEDIATE ASSIGNMENT and
+    # its SABM on the FACCH came after the timers of the cell (« Assignment Failure »). Instance n
+    # takes core n+1 (the bench keeps core 2); no pinning when the machine has no such core.
+    if [ "$cmd" = dspcon ] && [ -z "${DSPCON_RT_CPU:-}" ]; then
+        local nc; nc=$(nproc 2>/dev/null || echo 1)
+        if [ $((n + 1)) -lt "$nc" ]; then export DSPCON_RT_CPU=$((n + 1)); else export DSPCON_RT_CPU=-1; fi
+    fi
     role "interface : instance $n : ${a[*]}"
     exec unshare -m --propagation private bash -c 'mount --bind /dev/shm "$1" && mount --bind "$0" /dev/shm && shift && exec "$@"' "$shm" "$hote" "${a[@]}"
 }

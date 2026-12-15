@@ -355,6 +355,9 @@ class Instance:
         self.anneau = Anneau(os.path.join(self.rep, "calypso_tx_rom"), str(n))
         self.tn = None                                   # timeslot of the IMMEDIATE ASSIGNMENT
         self.retenue = 0.0                               # time of the IMM ASS kept
+        self.sd = None                                   # (kind, ss) of that SDCCH: 0 SDCCH/4, 1 SDCCH/8
+        self.bloc = []                                   # (fn, bits) of the SDCCH block being received
+        self.tch = None                                  # timeslot of the TCH announced to the instance
         self.vu = 0.0                                    # last normal burst
         self.bsp_lu = (0.0, 0)                           # (time, tn) read in calypso_bsp_dedie
         self.hote_lu = (0.0, 0)                          # (time, tn) read in pont_tch_hote
@@ -374,6 +377,79 @@ class Instance:
                 tn = 0
             self.hote_lu = (now, tn)
         return tn if 1 <= tn <= 7 else 0
+
+    # [2026-12-15] THE TCH ANNOUNCED TO THE INSTANCE (calypso_tch_cfg of this instance, the file the
+    # bridge writes for the bench mobile: seq(4) tn(1) tsc(1) arfcn(2), 16 bytes). Without it the DSP
+    # of an instance guesses the timeslot from the TPU window when its firmware posts the first TCH
+    # task (montant.c suivre_tache_tch) and the guess is wrong as soon as the TCH is not TS2 (bench
+    # in a call on TS2, instance assigned TS3: "slot TS2 read from the TPU window"); the side-band
+    # of its QEMU tap, which is right, comes a few frames later and is then ignored ("BSP already on
+    # the TCH"). The BSP of the instance listened to the wrong timeslot: its SABM reached the BTS
+    # (EST IND) but it never heard the UA, and the call ended in "Assignment Failure".
+    def _tch_cfg(self, tn, tsc, arfcn):
+        # never 0 (= full release), never the last one written, even by an air started before
+        seq = self.tch_seq = max(getattr(self, "tch_seq", 0) + 1, int(time.time() * 10) & 0x3FFFFFFF)
+        b = struct.pack("<IBBH", seq, tn & 0xFF, tsc & 0xFF, arfcn & 0xFFFF) + bytes(8)
+        fd = os.open(os.path.join(self.rep, "calypso_tch_cfg"), os.O_WRONLY | os.O_CREAT, 0o666)
+        try:
+            os.pwrite(fd, b, 0)
+        finally:
+            os.close(fd)
+
+    def canal(self, kind, ss):
+        """The SDCCH of a new IMMEDIATE ASSIGNMENT: an announcement left by the last call is dropped."""
+        self.sd, self.bloc = (kind, ss), []
+        self.oublier_tch()
+
+    def oublier_tch(self):
+        if self.tch is None:
+            return
+        self.tch = None
+        try:
+            self._tch_cfg(0, 0, 0)                       # non-zero seq, tn 0: dropped (montant.c scruter_tch)
+        except OSError:
+            pass
+
+    def descendant(self, fn, bits):
+        """A downlink burst of the timeslot of its SDCCH: the block of its subchannel, decoded at the
+        fourth burst; an ASSIGNMENT COMMAND there is announced to its DSP."""
+        if gsm is None or self.sd is None:
+            return
+        kind, ss = self.sd
+        m = fn % 51
+        if kind:
+            if not (4 * ss <= m <= 4 * ss + 3):          # SDCCH/8: subchannel ss holds frames 4ss..4ss+3
+                return
+        elif SDCCH4_DL.get(m) != ss:
+            return
+        if self.bloc and (fn - self.bloc[-1][0]) % HYPERFRAME != 1:
+            del self.bloc[:]
+        self.bloc.append((fn, bytes(b & 1 for b in bits)))
+        if len(self.bloc) < 4:
+            return
+        quatre, self.bloc = self.bloc, []
+        try:
+            l2 = gsm.xcch_decode([gsm.coded_from_burst(b) for _, b in quatre])
+        except Exception:
+            return
+        if l2 is None:
+            return                                       # ciphered, or lost
+        off, mt = gsm.rr_message_type(l2)
+        if mt != gsm.RR_ASSIGNMENT_COMMAND or len(l2) <= off + 4:
+            return
+        b0, b1, b2 = l2[off + 2], l2[off + 3], l2[off + 4]
+        if (b1 >> 4) & 1:
+            print("air : instance %d : ASSIGNMENT COMMAND avec saut de frequence (fn=%u) : non annonce" % (self.n, fn), flush=True)
+            return
+        tn, tsc, arfcn = b0 & 0x07, (b1 >> 5) & 0x07, ((b1 & 0x03) << 8) | b2
+        try:
+            self._tch_cfg(tn, tsc, arfcn)
+        except OSError as e:
+            print("air : instance %d : calypso_tch_cfg non ecrit (%s)" % (self.n, e), flush=True)
+            return
+        self.tch = tn
+        print("air : instance %d : ASSIGNMENT COMMAND (fn=%u) : TCH TS%d TSC=%d ARFCN=%d annonce a son DSP"
+              % (self.n, fn, tn, tsc, arfcn), flush=True)
 
     def tn_bsp(self, defaut):
         """Timeslot the instance itself serves (its calypso_bsp_dedie, "tn=<n> ..."), read at most
@@ -398,6 +474,8 @@ class Instance:
         if self.tn is None:
             return
         self.tn = None
+        self.sd, self.bloc = None, []
+        self.oublier_tch()
         try:
             ecrire_dcch(DCCH_RELEASED, 0, 0, os.path.join(self.rep, "calypso_dcch_cfg"))
         except OSError:
@@ -493,6 +571,10 @@ class Multiplexeur:
                     self.ul_echo += 1
                 else:
                     self.dl += 1
+                    tn_dl = paquet[0] & 7
+                    for i in self.instances:
+                        if i.sd is not None and i.tch is None and i.tn == tn_dl:
+                            i.descendant(struct.unpack_from(">I", paquet, 1)[0], paquet[8:156])
                 for i in self.instances:
                     try:
                         self.sk_bsp.sendto(paquet, i.addr)
@@ -531,6 +613,7 @@ class Multiplexeur:
             except OSError as e:
                 print("air : instance %d : calypso_dcch_cfg non ecrit (%s)" % (i.n, e), flush=True)
             i.tn, i.vu = cn & 7, time.monotonic()
+            i.canal(kind, ss)
             print("air : IMMEDIATE ASSIGNMENT (fn=%u) : SDCCH/%d TS%d SS%d pour RA 0x%02x -> instance %d"
                   % (fn, 8 if kind else 4, cn & 7, ss, ra, i.n), flush=True)
             return
@@ -563,7 +646,14 @@ class Multiplexeur:
                             print("air : instance %d : burst ROM #%d ecarte, son TCH (TS%d) est code par le pont (%d)"
                                   % (i.n, seq, i.tch_hote(), i.ecartes), flush=True)
                         continue
-                    tn = i.tn_bsp(i.tn) if i.tn is not None else self.tn_defaut
+                    # [2026-12-15] THE TIMESLOT THE BURST ITSELF NAMES (bits 4-6 of src: montant_tn_dedie(),
+                    # the TCH the instance was assigned, 0 on the SDCCH). calypso_bsp_dedie, read by
+                    # tn_bsp(), is EMPTY since the traces of the BSP were removed (qosmo e1628dcf,
+                    # 2026-12-09: its fprintf "tn=..." went with them): the uplink of an instance stayed
+                    # on the timeslot of its SDCCH, the BTS never saw the SABM on the FACCH, and every
+                    # call of an instance ended in « Assignment Failure ».
+                    tn_src = (src >> 4) & 7
+                    tn = tn_src if tn_src else (i.tn_bsp(i.tn) if i.tn is not None else self.tn_defaut)
                 try:
                     self.sk.sendto(p.MONTANT_N + bytes([i.n & 0xFF, tn & 7]) + struct.pack(">I", fn % HYPERFRAME)
                                    + bytes(b & 1 for b in bits), self.seed)
