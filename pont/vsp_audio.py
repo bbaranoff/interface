@@ -22,6 +22,7 @@ when CALYPSO_VSP=1:  python3 -m pont.vsp_audio
 import fcntl
 import mmap
 import os
+import select
 import struct
 import subprocess
 import sys
@@ -38,6 +39,9 @@ SOURCE = os.environ.get("VSP_SOURCE", "gsm_mic.monitor")
 SINK = os.environ.get("VSP_SINK", "gsm_audio")
 GIGUE = int(os.environ.get("VSP_GIGUE_MS", "60")) * TAUX // 1000
 DL_CIBLE = int(os.environ.get("VSP_DL_CIBLE_MS", "150")) * TAUX // 1000   # pipe to pacat
+
+
+MUET = 3          # seconds without a sample from parec, or without pacat reading: the stream is lost
 
 
 def anneau(chemin):
@@ -57,17 +61,26 @@ def micro(ul):
     """parec -> UL ring (single writer)."""
     cmd = ["parec", f"--device={SOURCE}", "--format=s16le", f"--rate={TAUX}", "--channels=1",
            "--raw", "--latency-msec=20"]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE)
-    journal("micro :", " ".join(cmd))
     w = struct.unpack_from("<I", ul, 0)[0]
     while True:
-        bloc = p.stdout.read(320)                     # 20 ms
-        if not bloc:
-            journal("parec s'est arrete"); return
-        for (ech,) in struct.iter_unpack("<h", bloc[: len(bloc) // 2 * 2]):
-            struct.pack_into("<h", ul, 8 + 2 * (w % N), ech)
-            w = (w + 1) & 0xFFFFFFFF
-        struct.pack_into("<I", ul, 0, w)              # counter last
+        # parec is started again when it ends OR goes quiet (2026-12-15): a restart of the sound server
+        # (pipewire-pulse) leaves it alive without a stream, and the mobile's microphone stayed dead
+        # until the bench was started again - calls established, nothing heard at the other end.
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=0)
+        journal("micro :", " ".join(cmd))
+        fd = p.stdout.fileno(); reste = b""
+        while True:
+            if not select.select([fd], [], [], MUET)[0]:
+                journal(f"parec muet depuis {MUET} s : relance"); break
+            bloc = os.read(fd, 320)                   # 20 ms
+            if not bloc:
+                journal("parec s'est arrete : relance"); break
+            bloc = reste + bloc; reste = bloc[len(bloc) // 2 * 2:]
+            for (ech,) in struct.iter_unpack("<h", bloc[: len(bloc) // 2 * 2]):
+                struct.pack_into("<h", ul, 8 + 2 * (w % N), ech)
+                w = (w + 1) & 0xFFFFFFFF
+            struct.pack_into("<I", ul, 0, w)          # counter last
+        p.kill(); p.wait(); time.sleep(1)
 
 
 def en_attente(fd):
@@ -89,8 +102,25 @@ def haut_parleur(dl):
     surplus is dropped, once, and counted)."""
     cmd = ["pacat", "--playback", f"--device={SINK}", "--format=s16le", f"--rate={TAUX}",
            "--channels=1", "--raw", "--latency-msec=60"]
+    while True:                                       # pacat started again when it stalls, as parec
+        try:
+            _haut_parleur(dl, cmd)
+        except (BrokenPipeError, OSError) as e:
+            journal(f"pacat : {e} : relance")
+        time.sleep(1)
+
+
+def _haut_parleur(dl, cmd):
     p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     journal("haut-parleur :", " ".join(cmd))
+    try:
+        _jouer(dl, p)
+    finally:
+        p.kill(); p.wait()
+
+
+def _jouer(dl, p):
+    t_vide = time.monotonic()                         # last time pacat took something from the pipe
     fd = p.stdin.fileno()
     cible = DL_CIBLE
     lu = None
@@ -112,6 +142,12 @@ def haut_parleur(dl):
         file = en_attente(fd) // 2
         file_max = max(file_max, file)
         manque = cible - file
+        if manque >= 160:
+            t_vide = time.monotonic()
+        elif time.monotonic() - t_vide > MUET:
+            journal(f"pacat ne lit plus depuis {MUET} s : relance"); return
+        if p.poll() is not None:
+            journal("pacat s'est arrete : relance"); return
         if manque >= 160:
             k = min(dispo, manque)
             out = bytearray()
