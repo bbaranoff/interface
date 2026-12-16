@@ -239,7 +239,8 @@ instance() {
         vty_hlr() {   # one line at a time: the HLR drops what comes before its prompt
             { printf 'enable\r\n'; sleep 0.3; for c in "$@"; do printf '%s\r\n' "$c"; sleep 0.3; done; printf 'exit\r\n'; sleep 0.5; } \
             | if command -v socat >/dev/null 2>&1; then timeout 10 socat -T 5 - "TCP:127.0.0.1:$port"
-              else timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port; cat >&3 & cat <&3"; fi 2>/dev/null; }
+              else timeout 10 bash -c "exec 3<>/dev/tcp/127.0.0.1/$port 4<&0; cat <&4 >&3 & cat <&3"; fi 2>/dev/null; }
+              # (4<&0: a command put in the background reads /dev/null, not the pipe, without it)
         local fiche; fiche="$(vty_hlr "subscriber imsi $imsi show")"
         grep -q "IMSI: $imsi" <<<"$fiche" || vty_hlr "subscriber imsi $imsi create" >/dev/null
         grep -q "MSISDN: [0-9]" <<<"$fiche" || vty_hlr "subscriber imsi $imsi update msisdn $msisdn" >/dev/null
