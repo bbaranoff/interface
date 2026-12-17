@@ -62,6 +62,7 @@ def micro(ul):
     cmd = ["parec", f"--device={SOURCE}", "--format=s16le", f"--rate={TAUX}", "--channels=1",
            "--raw", "--latency-msec=20"]
     w = struct.unpack_from("<I", ul, 0)[0]
+    ul_web = SHM_UL + ".web"
     while True:
         # parec is started again when it ends OR goes quiet (2026-12-15): a restart of the sound server
         # (pipewire-pulse) leaves it alive without a stream, and the mobile's microphone stayed dead
@@ -76,6 +77,16 @@ def micro(ul):
             if not bloc:
                 journal("parec s'est arrete : relance"); break
             bloc = reste + bloc; reste = bloc[len(bloc) // 2 * 2:]
+            # [2026-12-17] THE MICROPHONE OF THE PAGE / THE APP HAS PRIORITY: osmo-web (api/son) writes the
+            # same ring and touches calypso_pcm_ul.web on every block; while it is fresh, the host's
+            # input is dropped (on the VPS it is no real microphone) and the counter followed.
+            try:
+                web = time.time() - os.stat(ul_web).st_mtime < 0.5
+            except OSError:
+                web = False
+            if web:
+                w = struct.unpack_from("<I", ul, 0)[0]
+                continue
             for (ech,) in struct.iter_unpack("<h", bloc[: len(bloc) // 2 * 2]):
                 struct.pack_into("<h", ul, 8 + 2 * (w % N), ech)
                 w = (w + 1) & 0xFFFFFFFF
