@@ -49,6 +49,10 @@ SLOT_SYM = 156.25
 # every uplink burst of the gr-gsm mode came after its frame had left: an empty uplink carrier.
 # 20 frames = 92 ms of delay, nothing for grgsm_capture. RADIO_RETARD to change it.
 RETARD = int(os.environ.get("RADIO_RETARD", "40"))
+# a carrier late on the newest frame (the uplink of an instance) is given MARGE_TARD frames later still:
+# its bursts come in clumps of a few tens of frames (RADIO_MARGE_TARD).
+MARGE_TARD = int(os.environ.get("RADIO_MARGE_TARD", "8"))
+TARD_S = 3.0                             # the delay of a carrier: the worst of its last 3 s
 
 
 def frequences(arfcn):
@@ -81,6 +85,7 @@ class Matrice:
         self.fn = None                   # the most recent frame number seen
         self.bursts = 0
         self.vues = {}                   # Hz -> [bursts per timeslot] (for the summary)
+        self.tard = {}                   # Hz -> [(time, frames behind the newest frame)] of its recent bursts
 
     def poser(self, hz, fn, tn, bits):
         with self.verrou:
@@ -89,17 +94,33 @@ class Matrice:
             self.bursts += 1
             if self.fn is None or 0 < (fn - self.fn) % HYPERFRAME < HYPERFRAME // 2:
                 self.fn = fn
+            d = (self.fn - fn) % HYPERFRAME
+            if d < HYPERFRAME // 2:
+                t = time.monotonic()
+                l = [x for x in self.tard.get(hz, ()) if t - x[0] < TARD_S]
+                l.append((t, d))
+                self.tard[hz] = l
 
     def prendre(self, fn):
         """{carrier: {tn: bits}} of frame fn, removed from the matrix; older frames are dropped."""
         with self.verrou:
             trame = {}
             for hz, trames in self.porteuses.items():
-                slots = trames.pop(fn, None)
+                # [2026-12-17] EACH CARRIER ITS OWN CLOCK: the uplink of an instance of the air comes
+                # ~100 frames behind the downlink (its DSP runs behind the bench); taken at the frame of
+                # the downlink, every one of its bursts was already gone: an empty uplink carrier in the
+                # FFT during a call. A carrier late by more than 3 frames is given at its own pace.
+                f = fn
+                l = self.tard.get(hz)
+                if l:
+                    d = max(x[1] for x in l)          # the latest of its bursts of the last TARD_S seconds
+                    if d > 3:
+                        f = (fn - d - MARGE_TARD) % HYPERFRAME
+                slots = trames.pop(f, None)
                 if slots:
                     trame[hz] = slots
                 if len(trames) > 256:
-                    for vieux in [f for f in trames if (fn - f) % HYPERFRAME < HYPERFRAME // 2]:
+                    for vieux in [g for g in trames if (f - g) % HYPERFRAME < HYPERFRAME // 2]:
                         del trames[vieux]
             return trame
 
