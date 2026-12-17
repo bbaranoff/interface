@@ -85,6 +85,7 @@ class Matrice:
         self.fn = None                   # the most recent frame number seen
         self.bursts = 0
         self.vues = {}                   # Hz -> [bursts per timeslot] (for the summary)
+        self.rendus = {}                 # Hz -> bursts given to the radio since the last summary
         self.tard = {}                   # Hz -> [(time, frames behind the newest frame)] of its recent bursts
 
     def poser(self, hz, fn, tn, bits):
@@ -119,6 +120,7 @@ class Matrice:
                 slots = trames.pop(f, None)
                 if slots:
                     trame[hz] = slots
+                    self.rendus[hz] = self.rendus.get(hz, 0) + len(slots)
                 if len(trames) > 256:
                     for vieux in [g for g in trames if (f - g) % HYPERFRAME < HYPERFRAME // 2]:
                         del trames[vieux]
@@ -126,9 +128,14 @@ class Matrice:
 
     def resume(self):
         with self.verrou:
-            l = ["%.1f MHz %s" % (hz / 1e6, " ".join("TS%d:%d" % (tn, n) for tn, n in enumerate(v) if n))
+            t = time.monotonic()
+            def tard(hz):
+                x = [d for (u, d) in self.tard.get(hz, ()) if t - u < TARD_S]
+                return "  retard %d..%d rendus %d" % (min(x), max(x), self.rendus.get(hz, 0)) if x else "  rendus %d" % self.rendus.get(hz, 0)
+            l = ["%.1f MHz %s%s" % (hz / 1e6, " ".join("TS%d:%d" % (tn, n) for tn, n in enumerate(v) if n), tard(hz))
                  for hz, v in sorted(self.vues.items())]
             self.vues = {hz: [0] * 8 for hz in self.vues}
+            self.rendus = {}
             return l
 
 
