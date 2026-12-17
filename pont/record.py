@@ -71,6 +71,20 @@ class Direction:
         return True
 
     def modulate(self, burst):
+        # [2026-12-17] cache : dummy bursts, BCCH et la plupart des TS se repetent a l'identique ;
+        # numpy (convolve, cumsum, exp) par burst coutait un tiers du pont.
+        cle = bytes(burst)
+        cache = self.__dict__.setdefault("_cache_mod", {})
+        r = cache.get(cle)
+        if r is not None:
+            return r
+        r = self._moduler(cle)
+        if len(cache) >= 8192:
+            cache.clear()
+        cache[cle] = r
+        return r
+
+    def _moduler(self, burst):
         nrz = 2.0 * np.frombuffer(bytes(burst), dtype=np.uint8).astype(np.float64) - 1.0
         prev = np.concatenate(([nrz[0]], nrz[:-1]))
         up = np.zeros(len(nrz) * self.osr)

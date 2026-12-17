@@ -83,6 +83,9 @@ TYPES = {0: "?", 1: "RACH", 2: "NB", 3: "SB", 4: "DUMMY", 5: "FB", 101: "TS1", 1
 TRACE_RACH = os.environ.get("AIR_TRACE_RACH", "1") != "0"
 
 
+TOUS_TS = os.environ.get("AIR_TOUS_TS", "0") == "1"
+
+
 class Anneau:
     """A calypso_tx_rom ring; only what is written after our arrival is read."""
 
@@ -119,6 +122,10 @@ class Anneau:
     def _ouvrir(self):
         if self.fd >= 0:
             return True
+        now = time.monotonic()                   # an absent instance: one try a second, not each loop
+        if now - getattr(self, "essai", 0.0) < 1.0:
+            return False
+        self.essai = now
         try:
             self.fd = os.open(self.path, os.O_RDONLY)
         except OSError:
@@ -580,7 +587,21 @@ class Multiplexeur:
                     for i in self.instances:
                         if i.sd is not None and i.tch is None and i.tn == tn_dl:
                             i.descendant(struct.unpack_from(">I", paquet, 1)[0], paquet[8:156])
+                # [2026-12-17] ROUTAGE PAR LE SCHEMA DE CANAUX 3GPP (TS 45.002), timeslot par timeslot,
+                # au lieu des 8 TS vers chaque instance (8 x 217 bursts/s x N, le pont et air.py n'y
+                # tenaient plus et les instances prenaient des secondes de retard pendant un appel) :
+                #   TS0 (FCCH, SCH, BCCH, CCCH, SDCCH/4 : combinaison V) -> toutes les instances vivantes
+                #   TS1..7 (SDCCH/8, TCH/F) -> les seules instances en canal dedie (IMMEDIATE ASSIGNMENT
+                #   vue, jusqu'a la liberation).
+                # AIR_TOUS_TS=1 : l'ancien envoi de tout a tous.
+                tn_dl = paquet[0] & 7
                 for i in self.instances:
+                    if i.anneau.fd < 0 and not i.anneau._ouvrir():
+                        continue                         # instance absente : rien a lui envoyer
+                    # au repos : le TS0 seul ; en dedie (de l'IMM ASS a la liberation) : tous les TS,
+                    # car l'ASSIGNMENT COMMAND vers la TCH arrive chiffree et air.py ne la lit pas
+                    if not (TOUS_TS or tn_dl == 0 or i.tn is not None or i.tch is not None):
+                        continue
                     try:
                         self.sk_bsp.sendto(paquet, i.addr)
                         i.dl += 1
