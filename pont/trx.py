@@ -277,7 +277,8 @@ class Trx:
 
         def graine(tn, fn, paquet, bits):
             if paquet is not None and self.graine is not None:
-                self.graine.burst(paquet)
+                brut = getattr(self, "_brut", None)
+                self.graine.burst(brut if brut is not None else paquet)   # the air: raw (see run_data)
         d.brancher("graine", graine)
         raccorder(d)                 # the functions of the bridge, lane by lane (Downlink.raccorder)
         for ligne in d.plan():
@@ -427,9 +428,15 @@ class Trx:
                 # ONLY on the dedicated timeslot: the BCCH and the CCCH are
                 # never ciphered, touching them would destroy camping.
                 bits_dsp = bits
+                self._brut = None
+                hdr = bytes([tn & 0x07]) + struct.pack(">L", fn) + bytes([data[5] if len(data) > 5 else 0, 0, 0])
                 if self.dechiffre_dl and self.cipher.dl_active and self._burst_dedie(tn, fn):
                     bits_dsp = self.cipher.apply(bits, fn, False)
-                hdr = bytes([tn & 0x07]) + struct.pack(">L", fn) + bytes([data[5] if len(data) > 5 else 0, 0, 0])
+                    # [2026-12-18] THE AIR STAYS RAW. This deciphering is the BENCH's (its Kc, its
+                    # dedicated channel): the instances of the air (the seed) must get the burst as the
+                    # BTS sent it. They got it XORed with the bench's key: an instance on the bench's
+                    # last channel read nothing once ciphered, until a new IMMEDIATE ASSIGNMENT.
+                    self._brut = hdr + bytes(1 if b else 0 for b in bits)
                 paquet = hdr + bytes(1 if b else 0 for b in bits_dsp)
             elif self.graine is not None and self.graine.ecoute():
                 # grgsm setup: no BSP of its own, the packet is built for the air alone
