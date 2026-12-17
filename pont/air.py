@@ -78,6 +78,11 @@ SLOT = 160
 TYPES = {0: "?", 1: "RACH", 2: "NB", 3: "SB", 4: "DUMMY", 5: "FB", 101: "TS1", 102: "TS2", 103: "TS3", 104: "TS4", 105: "TS5", 106: "TS6", 107: "TS7"}
 
 
+# AIR_TRACE_RACH=1 (default): every RACH of an instance and every IMMEDIATE ASSIGNMENT with its
+# request reference (T1', T3, T2), to compare the frame the BTS saw with the one the mobile expects.
+TRACE_RACH = os.environ.get("AIR_TRACE_RACH", "1") != "0"
+
+
 class Anneau:
     """A calypso_tx_rom ring; only what is written after our arrival is read."""
 
@@ -600,6 +605,10 @@ class Multiplexeur:
             kind, ss = 1, (cn >> 3) & 7                          # SDCCH/8
         else:
             return
+        if TRACE_RACH and len(l2) >= 10:
+            t1p, t3, t2 = l2[8] >> 3, ((l2[8] & 7) << 3) | (l2[9] >> 5), l2[9] & 0x1F
+            print("air : trace : IMM ASS fn=%u ra=0x%02x ref T1'=%d T3=%d T2=%d chan_nr=0x%02x"
+                  % (fn, l2[7], t1p, t3, t2, cn), flush=True)
         for ra, i in self.ra:
             if ra != l2[7]:
                 continue
@@ -632,6 +641,11 @@ class Multiplexeur:
                     if ra is not None:
                         self.ra.append((ra, i))
                         del self.ra[:-6]
+                    if TRACE_RACH:
+                        f = fn % HYPERFRAME
+                        print("air : trace : instance %d : RACH ra=%s fn=%u (T1'=%d T3=%d T2=%d, src=%d)"
+                              % (i.n, "0x%02x" % ra if ra is not None else "?", f, (f // 1326) % 32, f % 51, f % 26, src),
+                              flush=True)
                     elif i.rach <= 3:
                         print("air : instance %d : RACH #%d au RA illisible (BSIC %s) : son IMMEDIATE ASSIGNMENT ne sera pas reconnue"
                               % (i.n, seq, self.bsic), flush=True)
