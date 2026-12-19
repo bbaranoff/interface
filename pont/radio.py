@@ -34,6 +34,7 @@ import socket
 import struct
 import threading
 import time
+from collections import deque
 
 import numpy as np
 
@@ -86,7 +87,10 @@ class Matrice:
         self.bursts = 0
         self.vues = {}                   # Hz -> [bursts per timeslot] (for the summary)
         self.rendus = {}                 # Hz -> bursts given to the radio since the last summary
-        self.tard = {}                   # Hz -> [(time, frames behind the newest frame)] of its recent bursts
+        self.tard = {}                   # Hz -> deque[(time, frames behind the newest frame)] of its recent bursts
+        # [2026-12-19] the max of that window, a monotonic deque: the window was rebuilt as a list at
+        # EACH burst (~1700/s, ~5000 entries) and its max taken at each frame - half a core of Python
+        self.tard_max = {}               # Hz -> deque[(time, delay)], delays decreasing
 
     def poser(self, hz, fn, tn, bits):
         with self.verrou:
@@ -98,9 +102,19 @@ class Matrice:
             d = (self.fn - fn) % HYPERFRAME
             if d < HYPERFRAME // 2:
                 t = time.monotonic()
-                l = [x for x in self.tard.get(hz, ()) if t - x[0] < TARD_S]
-                l.append((t, d))
-                self.tard[hz] = l
+                q = self.tard.get(hz)
+                if q is None:
+                    q = self.tard[hz] = deque()
+                    self.tard_max[hz] = deque()
+                m = self.tard_max[hz]
+                while q and t - q[0][0] >= TARD_S:
+                    q.popleft()
+                while m and t - m[0][0] >= TARD_S:
+                    m.popleft()
+                q.append((t, d))
+                while m and m[-1][1] <= d:
+                    m.pop()
+                m.append((t, d))
 
     def prendre(self, fn):
         """{carrier: {tn: bits}} of frame fn, removed from the matrix; older frames are dropped."""
@@ -112,9 +126,9 @@ class Matrice:
                 # the downlink, every one of its bursts was already gone: an empty uplink carrier in the
                 # FFT during a call. A carrier late by more than 3 frames is given at its own pace.
                 f = fn
-                l = self.tard.get(hz)
+                l = self.tard_max.get(hz)
                 if l:
-                    d = max(x[1] for x in l)          # the latest of its bursts of the last TARD_S seconds
+                    d = l[0][1]                       # the latest of its bursts of the last TARD_S seconds
                     if d > 3:
                         f = (fn - d - MARGE_TARD) % HYPERFRAME
                 slots = trames.pop(f, None)
