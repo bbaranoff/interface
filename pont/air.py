@@ -58,6 +58,7 @@ fn - D, in tn 0 (phone 2's BSP files a tn=1 burst in the "other" slots, rx[2], w
 firmware does not read: for it TS1 is ITS slot). While D is unknown, nothing goes through C.
 """
 import argparse
+import fcntl
 import os
 import select
 import socket
@@ -373,7 +374,28 @@ class Instance:
         self.vu = 0.0                                    # last normal burst
         self.bsp_lu = (0.0, 0)                           # (time, tn) read in calypso_bsp_dedie
         self.hote_lu = (0.0, 0)                          # (time, tn) read in pont_tch_hote
+        self.vie_lu = (-1.0, False)                      # (time, alive) read from calypso_dspcon.lock
         self.rach = self.nb = self.dl = self.ecartes = 0
+
+    def vivante(self):
+        """The instance runs though its TX ring does not exist yet: c54x_exe creates the ring at its
+        first burst (the first RACH), and a phone that hears no cell never sends one. Its dspcon
+        holds an flock on calypsoN/calypso_dspcon.lock as long as it lives; asked once a second."""
+        now = time.monotonic()
+        if now - self.vie_lu[0] >= 1.0:
+            v = False
+            try:
+                fd = os.open(os.path.join(self.rep, "calypso_dspcon.lock"), os.O_RDWR)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    v = True                             # held: a dspcon is there
+                os.close(fd)
+            except OSError:
+                pass
+            self.vie_lu = (now, v)
+        return self.vie_lu[1]
 
     def tch_hote(self):
         """Timeslot of the TCH the BRIDGE codes for this instance (pont/annexes.py writes it in
@@ -596,7 +618,7 @@ class Multiplexeur:
                 # AIR_TOUS_TS=1 : l'ancien envoi de tout a tous.
                 tn_dl = paquet[0] & 7
                 for i in self.instances:
-                    if i.anneau.fd < 0 and not i.anneau._ouvrir():
+                    if i.anneau.fd < 0 and not i.anneau._ouvrir() and not i.vivante():
                         continue                         # instance absente : rien a lui envoyer
                     # au repos : le TS0 seul ; en dedie (de l'IMM ASS a la liberation) : tous les TS,
                     # car l'ASSIGNMENT COMMAND vers la TCH arrive chiffree et air.py ne la lit pas
