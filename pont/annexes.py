@@ -25,7 +25,13 @@ Here, for ANY number of instances:
     An instance whose ROM vocodes (frames in calypsoN/calypso_tch_ul) keeps its own uplink speech.
 The TCH is given back on a CHANNEL RELEASE read on the SDCCH or on the FACCH, or after SILENCE_S
 without a block from the firmware.
-TCH/F in clear only: a TCH/H or a ciphered SDCCH (the block does not decode) are left alone."""
+UNDER A5 the ASSIGNMENT COMMAND is ciphered and is not read here. A Magnetite tells its TCH itself:
+its DSP reads the message deciphered and writes the timeslot in calypsoN/calypso_tch_firmware
+(c54x_exe montant.c, seq(4) tn(1) tsc(1), tn = 0 when it leaves the TCH), which arms and gives back
+its TCH here. The bursts coded for an instance are ciphered, and its downlink deciphered, with the
+key its DSP publishes (calypsoN/calypso_kc_l1, as pont/cipher.py reads the bench mobile's).
+TCH/F only: a TCH/H is left alone, and so is the ciphered TCH of an instance whose firmware does
+not tell it (OsmocomBB: its ROM codes and ciphers its own bursts)."""
 import collections
 import ctypes
 import glob
@@ -121,6 +127,25 @@ class Annexe:
         self.dl_parole = self.dl_facch = self.dl_ko = 0
         self.arme_a = self.vu = 0.0
         self.bursts = self.facch = self.sacch = self.voix = 0
+        self.cle_lue = (0.0, None)  # (time, (algo, kc) or None): calypsoN/calypso_kc_l1
+        self.chiffres = 0
+
+    def cle(self):
+        """(algo, Kc) the DSP of this instance ciphers with (calypsoN/calypso_kc_l1: seq(4) algo(1)
+        . kc(8) from byte 6), None in clear; read at most every 100 ms."""
+        t, cle = self.cle_lue
+        now = time.monotonic()
+        if now - t >= 0.1:
+            cle = None
+            try:
+                with open(os.path.join(self.rep, "calypso_kc_l1"), "rb") as f:
+                    b = f.read(32)
+                if len(b) >= 14 and 1 <= b[4] <= 3 and any(b[6:14]):
+                    cle = (b[4], b[6:14])
+            except OSError:
+                pass
+            self.cle_lue = (now, cle)
+        return cle
 
     def drapeau(self, tn):
         """calypsoN/pont_tch_hote: the timeslot the bridge codes for this instance, empty when none."""
@@ -129,6 +154,19 @@ class Annexe:
                 f.write("%d\n" % tn if tn else "")
         except OSError:
             pass
+
+
+def _tch_firmware(rep):
+    """(seq, tn, tsc) of rep/calypso_tch_firmware, None when absent: the TCH the TI firmware of that
+    instance is on (tn = 0: it left it)."""
+    try:
+        with open(os.path.join(rep, "calypso_tch_firmware"), "rb") as f:
+            b = f.read(8)
+    except OSError:
+        return None
+    if len(b) < 6:
+        return None
+    return struct.unpack_from("<I", b, 0)[0], b[4] & 7, b[5] & 7
 
 
 def _dcch(rep):
@@ -153,6 +191,8 @@ class Annexes(threading.Thread):
         self._reps = (0.0, [])
         self._tenus = (0.0, {})
         self.par_tn = {}            # tn -> Annexe, the armed TCHs (read by Downlink for every burst)
+        self.fw_vus = None          # n -> last seq of its calypso_tch_firmware (None: not read yet)
+        self.fw_lu = 0.0
         self.voix = None            # VoixHote, started at the first TCH (False: no voice)
         self.file_dl = collections.deque(maxlen=512)    # (annexe, fn, burst), downlink TCH bursts to decode
 
@@ -234,6 +274,9 @@ class Annexes(threading.Thread):
         tn = a.tn
         if tn is None or gsm.is_dummy(burst) or not gsm.is_tch_carrier(fn):
             return
+        cle = a.cle()
+        if cle is not None:
+            burst = gsm.a5_xor(burst, gsm.a5_keystream(cle[0], cle[1], fn)[0])
         if a.dl_fn is not None and fn != gsm.next_tch_carrier(a.dl_fn):
             a.dl_acc = []
         a.dl_fn = fn
@@ -327,6 +370,8 @@ class Annexes(threading.Thread):
             a.sacch_l2 = a.sacch_bloc = None
             a.arme_a = a.vu = time.monotonic()
             a.bursts = a.facch = a.sacch = a.voix = 0
+            a.chiffres = 0
+            a.cle_lue = (0.0, None)
             a.sb_facch.skip_pending(); a.sb_sacch.skip_pending(); a.anneau.last = 0
             a.dl_acc, a.dl_fn, a.rom_vocode = [], None, False
             a.dl_parole = a.dl_facch = a.dl_ko = 0
@@ -344,8 +389,36 @@ class Annexes(threading.Thread):
             a.drapeau(0)
             self.par_tn = {x.tn: x for x in self.annexes.values() if x.tn is not None}
         log.info("instance %d : TCH TN=%d rendu (%s) : montant %d bursts codes (FACCH %d, SACCH %d, parole %d) ; "
-                 "descendant parole %d, FACCH %d, illisibles %d",
-                 n, tn, raison, a.bursts, a.facch, a.sacch, a.voix, a.dl_parole, a.dl_facch, a.dl_ko)
+                 "descendant parole %d, FACCH %d, illisibles %d%s",
+                 n, tn, raison, a.bursts, a.facch, a.sacch, a.voix, a.dl_parole, a.dl_facch, a.dl_ko,
+                 " ; chiffre A5 (%d bursts)" % a.chiffres if a.chiffres else "")
+
+    # -- the TCH a TI firmware tells itself (ciphered ASSIGNMENT COMMAND) -----------------------
+    def _firmwares(self, now):
+        """calypsoN/calypso_tch_firmware of every instance, at most every 20 ms: a new record arms
+        the TCH of that instance when the SDCCH did not (ciphered), or gives it back. The records
+        found at the first reading are old ones: they only set the mark."""
+        if now - self.fw_lu < 0.02:
+            return
+        self.fw_lu = now
+        premier = self.fw_vus is None
+        if premier:
+            self.fw_vus = {}
+        for n, rep in self._instances():
+            r = _tch_firmware(rep)
+            if r is None or self.fw_vus.get(n) == r[0]:
+                continue
+            self.fw_vus[n] = r[0]
+            if premier:
+                continue
+            seq, tn, tsc = r
+            a = self.annexes.get(n)
+            arme = a is not None and a.tn is not None
+            if tn and not arme:
+                log.info("instance %d : son firmware annonce son TCH (TN=%d TSC=%d) : ASSIGNMENT COMMAND non lue ici (chiffree)", n, tn, tsc)
+                self.armer(n, tn, tsc, 0)
+            elif not tn and arme:
+                self.liberer(n, "son firmware a quitte le TCH")
 
     # -- the uplink, frame by frame ------------------------------------------------------------
     def _scruter(self, a, now):
@@ -406,17 +479,25 @@ class Annexes(threading.Thread):
         self._emettre(a, tn, fn_air, gsm.burst_from_coded(bytes(a.buf)[bid * BPLEN:(bid + 1) * BPLEN]))
 
     def _emettre(self, a, tn, fn_air, burst):
+        cle = a.cle()
+        if cle is not None:                         # the BTS expects this instance's A5, not the bench mobile's
+            burst = gsm.a5_xor(burst, gsm.a5_keystream(cle[0], cle[1], fn_air)[1])
+            a.chiffres += 1
         self.trx.send_ul(tn, fn_air, burst, False, a.n)
         a.bursts += 1
 
     def run(self):
         fn_air = None
         while True:
+            try:
+                self._firmwares(time.monotonic())
+            except Exception as e:
+                log.warning("annexes : annonce des firmwares : %s", e)
             with self.verrou:
                 actives = [a for a in self.annexes.values() if a.tn is not None]
             if not actives:
                 fn_air = None
-                time.sleep(0.05)
+                time.sleep(0.02)
                 continue
             if fn_air is None:
                 fn_air = (self.clock.fn() + self.cfg.ul_fn_advance + 1) % gsm.HYPERFRAME
