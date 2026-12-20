@@ -75,6 +75,18 @@ DSP socket (`/tmp/calypso_dspN.sock`), BSP port, L1CTL socket (`/tmp/osmocom_l2_
 config (`/tmp/interface/mobile_instanceN.cfg`). `/tmp/osmocom_l2_1` is NOT a second phone: it is
 the second L1CTL socket of the bench phone (`qosmocon -N`).
 
+The TCH of these phones (`pont/annexes.py`). An OsmocomBB phone on the free ROM codes and ciphers
+its own bursts, speech and data (TCH/F9.6, mobile to mobile). A Magnetite (TI's firmware on TI's
+ROM) has its uplink TCH/F coded by the bridge, from the FACCH and SACCH blocks its DSP hands over
+and the microphone of the host; its downlink speech is played on the host. In clear the bridge arms
+that TCH on the ASSIGNMENT COMMAND it reads on the SDCCH. Under A5 the message is ciphered: the DSP
+of the instance, which reads it deciphered, tells the timeslot
+(`/dev/shm/calypsoN/calypso_tch_firmware`), and the bridge ciphers and deciphers that TCH with the
+key the same DSP publishes (`calypsoN/calypso_kc_l1`). TCH/F only.
+
+The bridge is not restarted alone under a running network: its clock starts again from 0, the BTS
+restarts and every phone loses the cell. Restart the whole bench.
+
 ## Authors
 
 - bbaranoff (author)
