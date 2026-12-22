@@ -11,7 +11,7 @@ Package: osmo-banc-interface
 Architecture: all
 Depends: ${misc:Depends}, bash, python3, python3-numpy, libgsm1, libosmocoding0, libosmogsm20, osmo-banc-repo,
  osmo-banc-perf, socat
-Recommends: osmo-bts-trx, pulseaudio-utils
+Recommends: osmo-bts-trx, pulseaudio-utils, nftables, osmocom-bb-host
 Suggests: gr-gsm, gr-osmosdr
 Description: The air of the GSM bench: bridge between the Osmocom network and the emulated phone
  The interface command starts the bridge between osmo-bts-trx and the emulated Calypso

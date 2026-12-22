@@ -57,6 +57,7 @@ to --fn-delta (/tmp/osmocom_fn_delta_2); the air tags C->B with fn + D and sends
 fn - D, in tn 0 (phone 2's BSP files a tn=1 burst in the "other" slots, rx[2], which its
 firmware does not read: for it TS1 is ITS slot). While D is unknown, nothing goes through C.
 """
+import collections
 import argparse
 import fcntl
 import os
@@ -330,6 +331,8 @@ HYPERFRAME = 2715648
 IMM_ASS_GARDE_S = float(os.environ.get("PONT_IMM_ASS_GARDE", "2.0"))
 LIBERE_S = 3.0                    # no normal burst for that long: the instance left its channel
 DCCH_RELEASED = 0xFF              # pont/state.py
+DCCH_PDCH = 4            # kind written by the QEMU tap: the firmware is on a PDCH (GPRS)
+PASSE = 104              # frames of each timeslot kept for an instance that enters a PDCH
 
 
 def port_bsp(n):
@@ -374,6 +377,8 @@ class Instance:
         self.vu = 0.0                                    # last normal burst
         self.bsp_lu = (0.0, 0)                           # (time, tn) read in calypso_bsp_dedie
         self.hote_lu = (0.0, 0)                          # (time, tn) read in pont_tch_hote
+        self.pdch_lu = (0.0, 0)                          # (time, tn) read in calypso_dcch_cfg
+        self.pdch_servi = 0                              # the PDCH whose past bursts it has received
         self.vie_lu = (-1.0, False)                      # (time, alive) read from calypso_dspcon.lock
         self.rach = self.nb = self.dl = self.ecartes = 0
 
@@ -485,6 +490,25 @@ class Instance:
         print("air : instance %d : ASSIGNMENT COMMAND (fn=%u) : TCH TS%d TSC=%d ARFCN=%d annonce a son DSP"
               % (self.n, fn, tn, tsc, arfcn), flush=True)
 
+    def pdch(self):
+        """Timeslot of the PDCH (GPRS) the firmware of the instance is on, 0 when none: kind 4 of its
+        calypso_dcch_cfg, written by its QEMU tap; read at most every 20 ms. The air does not follow
+        the packet assignments itself (IMMEDIATE ASSIGNMENT with a packet channel, PACKET ... ASSIGNMENT
+        on the PDCH): without this the instance only got TS0 and its PDTCH blocks left on TS0."""
+        t, tn = self.pdch_lu
+        now = time.monotonic()
+        if now - t >= 0.02:
+            tn = 0
+            try:
+                with open(os.path.join(self.rep, "calypso_dcch_cfg"), "rb") as f:
+                    b = f.read(8)
+                if len(b) == 8 and b[4] == DCCH_PDCH:
+                    tn = b[6] & 7
+            except OSError:
+                pass
+            self.pdch_lu = (now, tn)
+        return tn
+
     def tn_bsp(self, defaut):
         """Timeslot the instance itself serves (its calypso_bsp_dedie, "tn=<n> ..."), read at most
         every 20 ms. The air only knows the SDCCH of the IMMEDIATE ASSIGNMENT: the ASSIGNMENT
@@ -563,6 +587,7 @@ class Multiplexeur:
         self.muet = True
         self.ra = []                                     # (ra, instance), the last RACHs
         self.dl = self.ul_echo = self.imm = self.ul = 0
+        self.passe = [collections.deque(maxlen=PASSE) for _ in range(8)]    # the last downlink bursts, TS1..7
 
     # -- the seed ---------------------------------------------------------------------------
     def appeler(self):
@@ -614,15 +639,30 @@ class Multiplexeur:
                 # tenaient plus et les instances prenaient des secondes de retard pendant un appel) :
                 #   TS0 (FCCH, SCH, BCCH, CCCH, SDCCH/4 : combinaison V) -> toutes les instances vivantes
                 #   TS1..7 (SDCCH/8, TCH/F) -> les seules instances en canal dedie (IMMEDIATE ASSIGNMENT
-                #   vue, jusqu'a la liberation).
+                #   vue, jusqu'a la liberation), et celle dont le firmware est sur ce PDCH (GPRS).
                 # AIR_TOUS_TS=1 : l'ancien envoi de tout a tous.
                 tn_dl = paquet[0] & 7
+                if tn_dl and paquet[6] != 0xA5:
+                    self.passe[tn_dl].append(paquet)
                 for i in self.instances:
                     if i.anneau.fd < 0 and not i.anneau._ouvrir() and not i.vivante():
                         continue                         # instance absente : rien a lui envoyer
+                    # GPRS: an instance runs some 45 frames behind the BTS. When its firmware enters
+                    # the PDCH, the blocks of those frames have already gone by (TS0 only until then):
+                    # it missed a dozen USF, one more than the PCU forgives (N3101 = 10), and its TBF
+                    # was dropped. They are replayed: its BSP files every burst by frame number.
+                    pdch = i.pdch()
+                    if pdch != i.pdch_servi:
+                        i.pdch_servi = pdch
+                        if pdch and i.tn is None and i.tch is None and not TOUS_TS:
+                            for vieux in list(self.passe[pdch])[:-1 if pdch == tn_dl else None]:
+                                try:
+                                    self.sk_bsp.sendto(vieux, i.addr)
+                                except OSError:
+                                    break
                     # au repos : le TS0 seul ; en dedie (de l'IMM ASS a la liberation) : tous les TS,
                     # car l'ASSIGNMENT COMMAND vers la TCH arrive chiffree et air.py ne la lit pas
-                    if not (TOUS_TS or tn_dl == 0 or i.tn is not None or i.tch is not None):
+                    if not (TOUS_TS or tn_dl == 0 or i.tn is not None or i.tch is not None or (pdch and pdch == tn_dl)):
                         continue
                     try:
                         self.sk_bsp.sendto(paquet, i.addr)
@@ -710,7 +750,7 @@ class Multiplexeur:
                     # on the timeslot of its SDCCH, the BTS never saw the SABM on the FACCH, and every
                     # call of an instance ended in « Assignment Failure ».
                     tn_src = (src >> 4) & 7
-                    tn = tn_src if tn_src else (i.tn_bsp(i.tn) if i.tn is not None else self.tn_defaut)
+                    tn = i.pdch() or tn_src or (i.tn_bsp(i.tn) if i.tn is not None else self.tn_defaut)
                 try:
                     self.sk.sendto(p.MONTANT_N + bytes([i.n & 0xFF, tn & 7]) + struct.pack(">I", fn % HYPERFRAME)
                                    + bytes(b & 1 for b in bits), self.seed)

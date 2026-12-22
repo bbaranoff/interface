@@ -12,7 +12,7 @@ import struct
 import threading
 import time
 
-from . import gsm
+from . import gsm, pdch
 from .demux import Demultiplexeur
 
 log = logging.getLogger("pont")
@@ -258,6 +258,8 @@ class Trx:
         # the frame of every uplink burst (one burst per frame and per lane).
         self.demux = Demultiplexeur()
         stats.demux = self.demux
+        # The empty uplink frames of the PDCH (GPRS), for the PCU: pont/pdch.py
+        self.pdch = pdch.Remplisseur(self.send_vide, lambda tn: self.demux.voies[tn & 7].canal == "PDCH") if pdch.ACTIF else None
 
     def brancher_sorties(self, raccorder):
         """The outputs of the downlink, on the eight lanes, in the order they are served."""
@@ -412,6 +414,8 @@ class Trx:
             tn = data[0] & 0x07
             fn = struct.unpack_from(">L", data, 1)[0]
             self.fn_bts_vu = fn            # where the BTS is (run_clock, slow clock)
+            if self.pdch is not None:
+                self.pdch.descendant(tn, fn)
             bits = gsm.normalize_bits(data[6:154])
             if self.cfg.dsp_port:
                 # The same burst, as the DSP's BSP expects it
@@ -485,6 +489,11 @@ class Trx:
             return base == plan.sdcch_dl[ss]
         return (fn - (m51 - base)) % 102 == plan.sacch_dl102[ss]
 
+    def send_vide(self, tn, fn, soft):
+        """« Nobody transmitted in this frame », to the BTS alone (pont/pdch.py)."""
+        if self.bts_data is not None:
+            self.sk_data.sendto(bytes([tn & 0x07]) + struct.pack(">L", fn) + bytes([110, 0, 0]) + soft, self.bts_data)
+
     def send_ul(self, tn, fn, burst, cipher, source=1):
         """An uplink burst to the BTS. source: 1 the bench mobile, N the instance N of the air."""
         if not self.demux.montant(tn, fn, source):
@@ -494,7 +503,11 @@ class Trx:
         if cipher:
             burst = self.cipher.apply(burst, fn, True)
         hdr = bytes([tn & 0x07]) + struct.pack(">L", fn) + bytes([self.cfg.rssi & 0xFF]) + struct.pack(">h", 0)
-        self.sk_data.sendto(hdr + bytes(255 if b else 0 for b in burst), self.bts_data)
+        trame = hdr + bytes(255 if b else 0 for b in burst)
+        if self.pdch is not None:
+            self.pdch.reel(tn & 7, fn, lambda: self.sk_data.sendto(trame, self.bts_data))
+        else:
+            self.sk_data.sendto(trame, self.bts_data)
         self.stats.ul_sent += 1
         # The UPLINK also goes to the copies (PONT_DSP_COPIES), marked 0xA5 at byte 6: the BSP
         # (calypso_bsp.c, CALYPSO_AIR_NIVEAUX) files it separately and only plays it in a window tuned

@@ -14,7 +14,7 @@
 #   interface unset KEY           removes it from /etc/default/osmo-interface (back to the default)
 #   interface run CMD [ARGS...]   runs CMD with the interface in its environment
 #   interface files               the files read, in order
-#   interface instance N [dspcon|qosmocon|mobile|abonne|CMD] [ARGS...]
+#   interface instance N [dspcon|qosmocon|mobile|gprs|abonne|CMD] [ARGS...]
 #                                 ONE MORE PHONE, plugged HOT on the running interface (N = 2..6):
 #                                   sudo interface instance 2 dspcon
 #                                   sudo interface instance 2 qosmocon
@@ -23,6 +23,11 @@
 #                                 port, L1CTL socket, mobile config (VTY 4247 + 100*(N-1), IMSI + N-1,
 #                                 Ki byte 15 = N) and its HLR subscriber (abonne: only that, prints
 #                                 the config: a Magnetite takes it as CALYPSO_SIM_CFG).
+#                                   sudo interface instance 2 gprs
+#                                 instead of the three: the phone as a GPRS modem (its DSP, the GPRS
+#                                 firmware, modem of osmocom-bb), its PDP context in the network
+#                                 namespace gprsN, and the way out of the browser of osmo-gtk by its
+#                                 address (scripts/gprs-socks.py, 127.0.0.1:10800+N). Ctrl-C stops it all.
 #                                 Alone: the state of instance N. Any other CMD runs in its /dev/shm.
 #
 # The bench, command by command:  interface  osmocom  dspcon  qosmocon  mobile  [grgsm] [pbx] [configs]
@@ -275,6 +280,10 @@ instance() {
         fi
         sleep 2                        # the firmware must be up: a mobile that calls too early waits forever
         exec mobile -c "$dst"
+    fi
+    if [ "$cmd" = gprs ]; then
+        [ "$(id -u)" = 0 ] || { echo "interface : instance $n : root requis : sudo interface instance $n gprs" >&2; exit 1; }
+        exec bash "$(dirname "$SELF")/scripts/gprs-modem.sh" "$n" "$dsp" "$l2" "$vty" "$RUN" "$SELF"
     fi
     [ "$(id -u)" = 0 ] || { echo "interface : instance $n : root requis (espace de montage privé) : sudo interface instance $n $cmd" >&2; exit 1; }
     command -v unshare >/dev/null 2>&1 || { echo "interface : unshare introuvable (util-linux)" >&2; exit 1; }

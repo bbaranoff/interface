@@ -70,6 +70,16 @@ serves the others (2..6, `PONT_INSTANCES`), **hot**: start or stop them while th
     sudo interface instance 2 mobile      # telnet 127.0.0.1 4347, IMSI of mobile.cfg + 1
     interface instance 2                  # its state
 
+Or, instead of the three, the phone as a GPRS modem:
+
+    sudo interface instance 2 gprs        # attach, PDP context, address in the netns gprs2; Ctrl-C stops it
+    sudo ip netns exec gprs2 ping 1.1.1.1
+
+Everything sent from that namespace is SNDCP/LLC/RLC blocks on the PDCH (CS-1: about 1 kB/s, a round trip of
+2 s). `scripts/gprs-socks.py` opens it to the browser of osmo-gtk (SOCKS5, 127.0.0.1:10800+N), whose
+connections go by the phone only; the same script on the address of the GGSN opens them to the sites (a TCP
+gateway: a server drops a handshake that takes the 3 to 6 s of the radio). `pont/pdch.py` gives the PCU the empty uplink frames of the PDCH.
+
 Each instance has its own `/dev/shm` (the host's `/dev/shm/calypsoN`, private mount namespace),
 DSP socket (`/tmp/calypso_dspN.sock`), BSP port, L1CTL socket (`/tmp/osmocom_l2_N`) and mobile
 config (`/tmp/interface/mobile_instanceN.cfg`). `/tmp/osmocom_l2_1` is NOT a second phone: it is
