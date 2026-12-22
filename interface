@@ -218,6 +218,15 @@ instance() {
             $1 == "sap-socket"    { sub(/[^ ]+$/, "/tmp/osmocom_sap_" n) }
             $1 == "imsi" && $2 ~ /^[0-9]+$/ { i = sprintf("%015d", $2 + n - 1); sub(/[0-9]+$/, i) }
             $1 == "ki" && $2 == "comp128" && NF == 18 { $17 = sprintf("%02x", n); $0 = "  " $0 }
+            # the data calls (CSD): a tch-data block, its bytes on a socket of the instance, /tmp/ms_data<N>
+            function data() { print " tch-data"; print "  io-handler unix-sock"; print "  io-tch-format ti"
+                print "  unix-socket /tmp/ms_data" n; print "  call-params type-rate 71"; print "  call-params ce transparent"
+                print "  call-params async"; print "  call-params async nr-stop-bits 1"
+                print "  call-params async nr-data-bits 8"; print "  call-params async parity none"; d = 1 }
+            /^[^[:space:]!]/ { ms = ($1 == "ms") }
+            /^ tch-data/ { d = 1 }
+            $1 == "unix-socket" { sub(/[^ ]+$/, "/tmp/ms_data" n) }
+            ms && !d && /^ (no )?shutdown/ { data() }
             { print }' "$src" > "$dst" || return 1
         echo "$dst"
     }
