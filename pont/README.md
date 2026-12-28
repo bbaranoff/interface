@@ -25,7 +25,7 @@ between.
 
 | Option | Env var | Default | Role |
 |---|---|---|---|
-| `--arfcn` | `PONT_ARFCN` | 514 | |
+| `--arfcn` | `PONT_ARFCN` | 1 | |
 | `--bsic` | `PONT_BSIC` | 7 | |
 | `--trx-bind` | `PONT_TRX_BIND` | 127.0.0.1 | TRX side bind address |
 | `--trx-base` | `PONT_TRX_BASE` | 5700 | TRX base port |
