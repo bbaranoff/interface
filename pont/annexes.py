@@ -24,7 +24,7 @@ Here, for ANY number of instances:
     One loudspeaker and one microphone: every open annex TCH is heard, and hears the microphone.
     An instance whose ROM vocodes (frames in calypsoN/calypso_tch_ul) keeps its own uplink speech.
 The TCH is given back on a CHANNEL RELEASE read on the SDCCH or on the FACCH, or after SILENCE_S
-without a block from the firmware.
+without a block from the firmware - unless its DSP still says it is on that TCH and still ticks.
 UNDER A5 the ASSIGNMENT COMMAND is ciphered and is not read here. A Magnetite tells its TCH itself:
 its DSP reads the message deciphered and writes the timeslot in calypsoN/calypso_tch_firmware
 (c54x_exe montant.c, seq(4) tn(1) tsc(1), tn = 0 when it leaves the TCH), which arms and gives back
@@ -50,6 +50,7 @@ log = logging.getLogger("pont")
 SHM = os.environ.get("PONT_ANNEXES_SHM", "/dev/shm/calypso%d")
 OUVERTURE_S = 15.0      # armed, and no FACCH from the firmware: it never came to the TCH
 SILENCE_S = 12.0        # open, and no block from the firmware any more
+HORLOGE_MORTE_S = 3.0   # the DSP of the instance does not tick any more
 DCCH_RELEASED = 0xFF
 
 
@@ -167,6 +168,20 @@ def _tch_firmware(rep):
     if len(b) < 6:
         return None
     return struct.unpack_from("<I", b, 0)[0], b[4] & 7, b[5] & 7
+
+
+def _encore_sur_le_tch(rep, tn):
+    """The firmware of rep says it is on the TCH of timeslot tn, and its DSP still ticks (calypso_horloge,
+    written all the time). In a call the firmware can go more than SILENCE_S without a new FACCH or SACCH
+    block: given back then, the TCH was gone when the user hung up, the DISCONNECT was never sent and
+    the network kept the call (2026-12-30)."""
+    r = _tch_firmware(rep)
+    if r is None or r[1] != tn:
+        return False
+    try:
+        return time.time() - os.stat(os.path.join(rep, "calypso_horloge")).st_mtime < HORLOGE_MORTE_S
+    except OSError:
+        return False
 
 
 def _dcch(rep):
@@ -514,6 +529,8 @@ class Annexes(threading.Thread):
                         if now - a.arme_a > OUVERTURE_S:
                             self.liberer(a.n, "aucune FACCH du firmware en %d s" % OUVERTURE_S)
                         continue
+                    if now - a.vu > SILENCE_S and _encore_sur_le_tch(a.rep, a.tn):
+                        a.vu = now
                     if now - a.vu > SILENCE_S:
                         self.liberer(a.n, "plus de bloc du firmware depuis %d s" % SILENCE_S)
                         continue
